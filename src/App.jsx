@@ -209,7 +209,7 @@ function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onTo
         setSelected(choice.id)
         setFeedback({ ok: true, text: '선택이 기록 대기 중이다. Enter로 다음 질문으로 넘긴다.' })
       }
-      if (event.key === 'Enter' && selected) nextButton.current?.click()
+      if (event.key === 'Enter' && selected && !(event.target instanceof HTMLElement && event.target.closest('button, a, input, select, textarea, [contenteditable="true"]'))) nextButton.current?.click()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)

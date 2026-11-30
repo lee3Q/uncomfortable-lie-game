@@ -432,6 +432,26 @@ test('결말과 해부 투영은 외부의 불완전 입력에서 예외를 던�
   assert.equal(getAutopsy({ choices: [null], testimonies: [], evidence: [], pins: [] }).choiceTotal, 0)
 })
 
+test('해부 투영은 모양만 맞춘 위조 기록을 결과 지도에 노출하지 않는다', () => {
+  const forged = {
+    choices: [{ sceneId: 'act-1-scene-1', sceneIndex: 0, act: 1, choice: 'lie', selfContradiction: false }],
+    testimonies: [],
+    evidence: [],
+    pins: [],
+    selfContradictions: 0,
+    correctPins: 0,
+    incorrectPins: 0,
+    truthCount: 0,
+    lieCount: 1,
+    evadeCount: 0,
+  }
+
+  const autopsy = getAutopsy(forged)
+
+  assert.equal(autopsy.choiceTotal, 0)
+  assert.equal(autopsy.lieNodes.length, 0)
+})
+
 test('복원 불가능한 상태는 저장 성공으로 보고하지 않는다', () => {
   const storage = memoryStorage()
   const state = { ...createInitialState(), phase: 'playing' }

@@ -314,7 +314,7 @@ export function getEnding(state) {
 }
 
 export function getAutopsy(state) {
-  if (!isAutopsyState(state)) state = createInitialState()
+  if (!isValidSavedState(state)) state = createInitialState()
   const ending = getEnding(state)
   const choiceTotal = state.choices.length || 1
   const accuracyTotal = state.correctPins + state.incorrectPins
@@ -370,20 +370,6 @@ export function getAutopsy(state) {
       { label: '정확히 핀 모순', value: state.correctPins, tone: 'blue' },
     ],
   }
-}
-
-function isAutopsyState(state) {
-  const countFields = ['selfContradictions', 'correctPins', 'incorrectPins', 'truthCount', 'lieCount', 'evadeCount']
-  return isRecord(state)
-    && Array.isArray(state.choices)
-    && Array.isArray(state.testimonies)
-    && Array.isArray(state.evidence)
-    && Array.isArray(state.pins)
-    && state.choices.every(isRecord)
-    && state.testimonies.every(isRecord)
-    && state.evidence.every(isRecord)
-    && state.pins.every(isRecord)
-    && countFields.every((field) => Number.isFinite(state[field]))
 }
 
 function getStorage() {

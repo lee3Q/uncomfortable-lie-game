@@ -4,7 +4,7 @@ const WIDTH = 760
 const HEIGHT = 310
 const actX = (act) => 58 + ((act - 1) * 128)
 const lieY = (sceneIndex) => 116 + ((sceneIndex % 6) * 25)
-const pinY = (sceneIndex) => 268 - ((sceneIndex % 5) * 20)
+const pinY = (sceneIndex) => 268 - ((sceneIndex % 6) * 20)
 
 function activateOnKey(event, action) {
   if (event.key === 'Enter' || event.key === ' ') {

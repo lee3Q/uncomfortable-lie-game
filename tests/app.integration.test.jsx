@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
+import AutopsyMap from '../src/components/AutopsyMap'
 import { SAVE_KEY } from '../src/game'
 
 const styles = readFileSync('src/styles.css', 'utf8')
@@ -119,6 +120,19 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(screen.queryByRole('button', { name: /이어서 기록 열기/ })).toBeNull()
   })
 
+  it('포커스한 선택 버튼의 Enter는 이전 선택을 먼저 제출하지 않는다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+
+    const choice = screen.getByRole('button', { name: /1번 진실/ })
+    fireEvent.click(choice)
+    fireEvent.keyDown(choice, { key: 'Enter' })
+
+    expect(screen.getByText(/1막 · 식기 아래의 이름/)).toBeTruthy()
+    expect(choice.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('주요 버튼의 이름과 포커스·대비 스타일 가드레일을 유지한다', () => {
     render(<App />)
 
@@ -133,6 +147,23 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(contrastRatio('#f1eee8', '#101113')).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio('#c3c5ca', '#101113')).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio('#d0d0d0', '#1c1e23')).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('한 막의 첫 장면과 여섯 번째 장면 핀이 SVG에서 겹치지 않는다', () => {
+    const autopsy = {
+      actBranches: Array.from({ length: 6 }, (_, index) => ({ act: index + 1, truth: 0, lie: 0, evade: 0 })),
+      lieNodes: [],
+      pinNodes: [
+        { clueId: 'clue-1', correct: true, label: '첫 단서', sceneIndex: 0 },
+        { clueId: 'clue-6', correct: true, label: '여섯 번째 단서', sceneIndex: 5 },
+      ],
+      replayPoints: [],
+    }
+
+    const { container } = render(<AutopsyMap autopsy={autopsy} onJump={() => {}} />)
+    const paths = [...container.querySelectorAll('.autopsy-pin-node path')].map((path) => path.getAttribute('d'))
+
+    expect(new Set(paths).size).toBe(2)
   })
 
   it('단서 보드의 연속 핀 입력은 첫 번째 핀을 잃지 않는다', () => {
