@@ -257,6 +257,24 @@ test('상태 전이는 진행 배열과 심리 축이 위조되면 원본을 그
   assert.equal(applyChoice(forged, 'truth'), forged)
 })
 
+test('대질 전환은 손상된 과거 선택 기록에서 예외를 던지지 않는다', () => {
+  const state = play(Array(18).fill('truth'))
+  const forged = { ...state, choices: state.choices.map((item, index) => index === 0 ? null : item) }
+
+  assert.equal(applyChoice(forged, 'truth'), forged)
+})
+
+test('모순 핀은 손상된 핀 배열과 비정상 심리 축을 그대로 전파하지 않는다', () => {
+  const state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+
+  const malformedPins = { ...state, pins: [null] }
+  assert.equal(pinContradiction(malformedPins, clue.id, target.id), malformedPins)
+  const malformedAxis = { ...state, suspicion: Number.NaN }
+  assert.equal(pinContradiction(malformedAxis, clue.id, target.id), malformedAxis)
+})
+
 test('외부 선택과 장면 인자는 현재 그래프 경계를 벗어나지 못한다', () => {
   const state = { ...createInitialState(), phase: 'playing' }
 

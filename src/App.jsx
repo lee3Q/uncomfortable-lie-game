@@ -65,7 +65,7 @@ function useDialogFocus(dialogRef, closeRef, onClose) {
 
 function Meter({ label, value, tone, hint }) {
   return (
-    <div className="meter" title={hint}>
+    <div className="meter" title={hint} role="meter" aria-label={label} aria-valuenow={value} aria-valuemin="0" aria-valuemax="100">
       <div className="meter-line"><span>{label}</span><strong>{value}</strong></div>
       <div className="meter-track" aria-hidden="true"><span className={tone} style={{ width: `${value}%` }} /></div>
     </div>
@@ -272,18 +272,21 @@ function Result({ state, onReplay, onReset, onOpenLedger, onJump, muted, onToggl
 }
 
 export default function App() {
-  const [state, setState] = useState(() => loadState() || createInitialState())
+  const [initialSavedState] = useState(() => loadState())
+  const [state, setState] = useState(() => initialSavedState || createInitialState())
   const [screen, setScreen] = useState(() => {
-    const saved = loadState()
-    return saved?.phase === 'result' ? 'result' : saved?.phase === 'playing' ? 'game' : 'start'
+    return initialSavedState?.phase === 'result' ? 'result' : initialSavedState?.phase === 'playing' ? 'game' : 'start'
   })
   const [notice, setNotice] = useState('')
   const [resultLedger, setResultLedger] = useState(false)
   const [muted, setMuted] = useState(false)
   const audioRef = useRef(null)
-  const hasSave = Boolean(loadState())
+  const noticeTimerRef = useRef(null)
+  const [hasSave, setHasSave] = useState(() => Boolean(initialSavedState))
 
-  useEffect(() => { if (state.phase !== 'start') saveState(state) }, [state])
+  useEffect(() => {
+    if (state.phase !== 'start' && saveState(state)) setHasSave(true)
+  }, [state])
   useEffect(() => {
     audioRef.current = createAudioController()
     return () => audioRef.current?.stop()
@@ -292,11 +295,18 @@ export default function App() {
     audioRef.current?.setMuted(muted)
     audioRef.current?.update(state)
   }, [muted, state.suspicion, state.truthPressure])
-  const save = () => { setNotice(saveState(state) ? '저장됨 · 이 브라우저에만 기록' : '저장할 수 없음 · 브라우저 저장소를 확인'); window.setTimeout(() => setNotice(''), 2400) }
+  useEffect(() => () => window.clearTimeout(noticeTimerRef.current), [])
+  const save = () => {
+    const saved = saveState(state)
+    if (saved) setHasSave(true)
+    setNotice(saved ? '저장됨 · 이 브라우저에만 기록' : '저장할 수 없음 · 브라우저 저장소를 확인')
+    window.clearTimeout(noticeTimerRef.current)
+    noticeTimerRef.current = window.setTimeout(() => setNotice(''), 2400)
+  }
   const startAudio = () => audioRef.current?.start()
-  const begin = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); saveState(next) }
-  const reset = () => { clearSavedState(); setState(createInitialState()); setScreen('start'); setResultLedger(false) }
-  const replay = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); setResultLedger(false); saveState(next) }
+  const begin = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); if (saveState(next)) setHasSave(true) }
+  const reset = () => { clearSavedState(); setHasSave(false); setState(createInitialState()); setScreen('start'); setResultLedger(false) }
+  const replay = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); setResultLedger(false); if (saveState(next)) setHasSave(true) }
   const jumpToScene = (sceneIndex) => {
     if (!Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return
     let next = { ...createInitialState(), phase: 'playing' }

@@ -208,8 +208,10 @@ export function getScene(state) {
 }
 
 export function applyChoice(state, choice, scene = getScene(state)) {
-  if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex >= scenes.length || !Array.isArray(state.choices) || state.choices.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex) return state
+  if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex >= scenes.length || !Array.isArray(state.choices) || state.choices.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex || !Array.isArray(state.pins)) return state
+  if (!state.choices.every(isRecord) || !state.testimonies.every(isRecord) || !state.evidence.every(isRecord) || !state.pins.every(isRecord)) return state
   if (!['suspicion', 'composure', 'trust', 'truthPressure'].every((field) => isFiniteNumber(state[field]) && state[field] >= 0 && state[field] <= 100)) return state
+  if (!['correctPins', 'incorrectPins', 'selfContradictions', 'truthCount', 'lieCount', 'evadeCount', 'lateTruthCount'].every((field) => Number.isInteger(state[field]) && state[field] >= 0)) return state
   if (typeof choice !== 'string' || !Object.hasOwn(deltas, choice)) return state
   const canonicalScene = isRecord(scene) && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
   if (!canonicalScene || canonicalScene.id !== state.currentSceneId || canonicalScene.index !== state.sceneIndex) return state
@@ -261,6 +263,9 @@ export function applyChoice(state, choice, scene = getScene(state)) {
 
 export function pinContradiction(state, clueId, testimonyId) {
   if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex > scenes.length || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.pins)) return state
+  if (!state.evidence.every(isRecord) || !state.testimonies.every(isRecord) || !state.pins.every(isRecord)) return state
+  if (!['suspicion', 'truthPressure'].every((field) => isFiniteNumber(state[field]) && state[field] >= 0 && state[field] <= 100)) return state
+  if (!['correctPins', 'incorrectPins'].every((field) => Number.isInteger(state[field]) && state[field] >= 0)) return state
   const clue = state.evidence.find((item) => item.id === clueId)
   const testimony = state.testimonies.find((item) => item.id === testimonyId)
   const canonicalClue = Object.hasOwn(clueMap, clueId) ? clueMap[clueId] : null

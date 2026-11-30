@@ -133,4 +133,19 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(contrastRatio('#c3c5ca', '#101113')).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio('#d0d0d0', '#1c1e23')).toBeGreaterThanOrEqual(4.5)
   })
+
+  it('심리 축 미터를 보조기술이 0부터 100까지의 현재 값으로 읽을 수 있다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+
+    const meters = screen.getAllByRole('meter')
+    expect(meters).toHaveLength(4)
+    for (const meter of meters) {
+      expect(meter.getAttribute('aria-valuemin')).toBe('0')
+      expect(meter.getAttribute('aria-valuemax')).toBe('100')
+      expect(Number(meter.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(0)
+      expect(Number(meter.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(100)
+    }
+  })
 })
