@@ -40,6 +40,13 @@ function makeScene(row, actIndex, sceneIndex, act) {
   }
 }
 export const scenes = acts.flatMap((act, actIndex) => act.rows.map((row, sceneIndex) => makeScene(row, actIndex, sceneIndex, act)))
+for (const scene of scenes) {
+  Object.freeze(scene.choices)
+  for (const choice of scene.choices) Object.freeze(choice)
+  Object.freeze(scene.clue)
+  Object.freeze(scene)
+}
+Object.freeze(scenes)
 export const sceneMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(scenes.map((scene) => [scene.id, scene]))))
 const clueMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(scenes.map((scene) => [scene.clue.id, scene.clue]))))
 
@@ -85,7 +92,8 @@ function choiceDefinitionFor(state, canonicalScene, choice) {
 
 function getCrossActCallbackUnsafe(state, scene = getScene(state)) {
   const canonicalScene = isRecord(scene) && typeof scene.id === 'string' && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
-  if (!canonicalScene || state?.phase !== 'playing' || canonicalScene.id !== state?.currentSceneId || canonicalScene.index !== state?.sceneIndex || canonicalScene.act < 4 || !isCanonicalHistory(state)) return null
+  if (!canonicalScene || state?.phase !== 'playing' || canonicalScene.id !== state?.currentSceneId || canonicalScene.index !== state?.sceneIndex || canonicalScene.act < 4) return null
+  if (!isSafelyValidSavedState(state)) return null
   const callbackSource = callbackSourceFor(state, canonicalScene)
   if (!callbackSource) return null
   const { source, sourceScene } = callbackSource
@@ -158,6 +166,15 @@ function addTelltale(choice, scene) {
   return { ...tells[choice], sceneId: scene.id }
 }
 
+function cloneStateHistory(state) {
+  return {
+    choices: state.choices.map((item) => ({ ...item })),
+    testimonies: state.testimonies.map((item) => item.type === 'player' ? { ...item, tell: { ...item.tell } } : { ...item }),
+    evidence: state.evidence.map((item) => ({ ...item })),
+    pins: state.pins.map((item) => ({ ...item })),
+  }
+}
+
 function getSceneUnsafe(state) {
   if (!isRecord(state)) return null
   const sceneById = typeof state.currentSceneId === 'string' && Object.hasOwn(sceneMap, state.currentSceneId) ? sceneMap[state.currentSceneId] : null
@@ -212,6 +229,7 @@ function applyChoiceUnsafe(state, choice, scene = getScene(state)) {
     speaker: canonicalScene.speaker,
     line: canonicalScene.npcLine,
   }
+  const history = cloneStateHistory(state)
   return {
     ...state,
     phase: nextScene ? 'playing' : 'result',
@@ -221,9 +239,10 @@ function applyChoiceUnsafe(state, choice, scene = getScene(state)) {
     composure: clamp(state.composure + delta.composure - (selfContradiction ? 11 : 0)),
     trust: clamp(state.trust + delta.trust - (selfContradiction ? 8 : 0)),
     truthPressure: clamp(state.truthPressure + delta.truthPressure + (selfContradiction ? 9 : 0)),
-    choices: [...state.choices, { sceneId: canonicalScene.id, sceneIndex: canonicalScene.index, choice, act: canonicalScene.act, selfContradiction }],
-    testimonies: [...state.testimonies, npcTestimony, playerTestimony],
-    evidence: [...state.evidence, { ...canonicalScene.clue }],
+    choices: [...history.choices, { sceneId: canonicalScene.id, sceneIndex: canonicalScene.index, choice, act: canonicalScene.act, selfContradiction }],
+    testimonies: [...history.testimonies, npcTestimony, playerTestimony],
+    evidence: [...history.evidence, { ...canonicalScene.clue }],
+    pins: history.pins,
     selfContradictions: state.selfContradictions + (selfContradiction ? 1 : 0),
     truthCount: state.truthCount + (choice === 'truth' ? 1 : 0),
     lieCount: state.lieCount + (choice === 'lie' ? 1 : 0),
@@ -258,9 +277,11 @@ function pinContradictionUnsafe(state, clueId, testimonyId) {
   const canonicalTestimony = testimonyScene && testimony.type === 'npc' && testimony.id === testimonyScene.npcLineId && testimony.sceneIndex === testimonyScene.index && testimony.speaker === testimonyScene.speaker && testimony.line === testimonyScene.npcLine && testimonyScene.index < state.sceneIndex
   if (!clue || !canonicalClue || clueIndex < 0 || clueIndex >= state.sceneIndex || !sameClue(clue, canonicalClue) || !clue.targetTestimonyId || !canonicalTestimony || state.pins.some((pin) => pin.clueId === clueId)) return state
   const correct = clue.targetTestimonyId === testimonyId
+  const history = cloneStateHistory(state)
   return {
     ...state,
-    pins: [...state.pins, { clueId, testimonyId, correct, sceneIndex: state.sceneIndex }],
+    ...history,
+    pins: [...history.pins, { clueId, testimonyId, correct, sceneIndex: state.sceneIndex }],
     correctPins: state.correctPins + (correct ? 1 : 0),
     incorrectPins: state.incorrectPins + (correct ? 0 : 1),
     suspicion: clamp(state.suspicion + (correct ? -2 : 3)),

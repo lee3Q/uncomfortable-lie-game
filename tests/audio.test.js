@@ -112,6 +112,102 @@ test('음소거 상태로 시작해도 해제하면 오디오와 heartbeat를 �
   audio.stop()
 })
 
+test('동기 resume 실패 뒤에는 가시성 이벤트가 heartbeat를 되살리지 않는다', () => {
+  const timers = new Map()
+  const listeners = new Map()
+  let nextTimer = 0
+  const document = {
+    visibilityState: 'visible',
+    addEventListener(type, callback) {
+      listeners.set(type, callback)
+    },
+    removeEventListener(type, callback) {
+      if (listeners.get(type) === callback) listeners.delete(type)
+    },
+  }
+  const target = {
+    AudioContext: class FailingResumeContext {
+      currentTime = 0
+      destination = {}
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {} }
+      }
+      createOscillator() {
+        return { frequency: { setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, start() {}, stop() {} }
+      }
+      resume() {
+        throw new Error('gesture denied')
+      }
+      close() {}
+    },
+    document,
+    setInterval(callback) {
+      const id = ++nextTimer
+      timers.set(id, callback)
+      return id
+    },
+    clearInterval(id) {
+      timers.delete(id)
+    },
+    matchMedia() {
+      return { matches: false }
+    },
+  }
+  const audio = createAudioController(target)
+
+  assert.equal(audio.start(), false)
+  assert.equal(listeners.size, 0)
+  assert.equal(timers.size, 0)
+  document.visibilityState = 'hidden'
+  listeners.get('visibilitychange')?.()
+  document.visibilityState = 'visible'
+  listeners.get('visibilitychange')?.()
+  assert.equal(timers.size, 0)
+})
+
+test('오디오 강도가 바뀌면 heartbeat 주기도 함께 바뀐다', () => {
+  const timers = new Map()
+  const delays = []
+  let nextTimer = 0
+  const target = {
+    AudioContext: class FakeAudioContext {
+      currentTime = 0
+      destination = {}
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {} }
+      }
+      createOscillator() {
+        return { frequency: { setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, start() {}, stop() {} }
+      }
+      resume() {}
+      close() {}
+    },
+    document: { addEventListener() {}, removeEventListener() {} },
+    setInterval(callback, delay) {
+      const id = ++nextTimer
+      delays.push(delay)
+      timers.set(id, callback)
+      return id
+    },
+    clearInterval(id) {
+      timers.delete(id)
+    },
+    matchMedia() {
+      return { matches: false }
+    },
+  }
+  const audio = createAudioController(target)
+
+  audio.update({ suspicion: 0, truthPressure: 0 })
+  assert.equal(audio.start(), true)
+  audio.update({ suspicion: 100, truthPressure: 100 })
+  audio.update({ suspicion: 0, truthPressure: 0 })
+
+  assert.deepEqual(delays, [1160, 680, 1160])
+  assert.equal(timers.size, 1)
+  audio.stop()
+})
+
 test('오디오 업데이트가 null 또는 원시 입력을 받아도 게임을 중단시키지 않는다', () => {
   const audio = createAudioController({})
 

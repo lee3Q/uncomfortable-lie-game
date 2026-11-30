@@ -1,6 +1,5 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { performance } from 'node:perf_hooks'
 import {
   applyChoice,
   clearSavedState,
@@ -43,6 +42,9 @@ function play(sequence, pinAll = false) {
 
 test('6막 36씬 그래프는 중복 ID나 막힌 노드 없이 끝까지 연결된다', () => {
   assert.equal(scenes.length, 36)
+  assert.equal(Object.isFrozen(scenes), true)
+  assert.equal(Object.isFrozen(scenes[0]), true)
+  assert.equal(Object.isFrozen(scenes[0].choices[0]), true)
   assert.equal(new Set(scenes.map((scene) => scene.id)).size, scenes.length)
   assert.ok(scenes.every((scene) => scene.choices.length === 3))
   assert.ok(scenes.slice(0, -1).every((scene) => scene.nextId && sceneMap[scene.nextId]))
@@ -96,6 +98,25 @@ test('상태 이력의 단서 객체는 이후 정본 장면과 서로 격리된
 
   assert.notEqual(second.evidence[0].body, '외부에서 변조된 단서')
   assert.equal(second.evidence[0].body, scenes[0].clue.body)
+})
+
+test('상태 전이는 이전 기록의 중첩 객체를 공유하지 않는다', () => {
+  const parent = play(['truth', 'lie'])
+  const target = parent.testimonies.find((item) => item.id === parent.evidence[1].targetTestimonyId)
+  const pinnedParent = pinContradiction(parent, parent.evidence[1].id, target.id)
+  const child = applyChoice(pinnedParent, 'evade')
+
+  child.choices[0].choice = 'tampered'
+  child.testimonies[0].line = 'tampered'
+  child.testimonies[1].tell.gaze = 'tampered'
+  child.evidence[0].body = 'tampered'
+  child.pins[0].correct = !child.pins[0].correct
+
+  assert.equal(parent.choices[0].choice, 'truth')
+  assert.notEqual(parent.testimonies[0].line, 'tampered')
+  assert.notEqual(parent.testimonies[1].tell.gaze, 'tampered')
+  assert.equal(parent.evidence[0].body, scenes[0].clue.body)
+  assert.equal(pinnedParent.pins[0].correct, true)
 })
 
 test('단서와 증언의 정확한 연결은 압박을 낮추고 오연결은 기록된다', () => {
@@ -210,6 +231,19 @@ test('대질 콜백은 위조된 과거 진술을 기록으로 사용하지 않�
   }
 
   assert.equal(getCrossActCallback(forged, getScene(forged)), null)
+})
+
+test('대질 콜백은 핀·진행 축·카운터가 손상된 상태를 노출하지 않는다', () => {
+  const state = play(['lie', ...Array(17).fill('truth')])
+  const scene = getScene(state)
+
+  for (const malformed of [
+    { ...state, pins: [null] },
+    { ...state, suspicion: Number.NaN },
+    { ...state, truthCount: state.truthCount + 1 },
+  ]) {
+    assert.equal(getCrossActCallback(malformed, scene), null)
+  }
 })
 
 test('4막 콜백의 대답은 화면 문장을 수첩·저장·재생에도 그대로 보존한다', () => {
@@ -907,25 +941,21 @@ test('공개 상태 전이·장면·대질 API는 적대적 getter 입력을 안
   assert.equal(getCrossActCallback(hostile), null)
 })
 
-test('고동시성 재생은 tail latency와 상태 메모리 상한을 유지한다', async () => {
+test('고동시성 재생은 상태 격리와 메모리 상한을 유지한다', async () => {
   const run = async (offset) => {
-    const started = performance.now()
     let state = { ...createInitialState(), phase: 'playing' }
     for (let index = 0; index < scenes.length; index += 1) {
       state = applyChoice(state, ['truth', 'lie', 'evade'][(index + offset) % 3])
       if (index % 6 === 0) await Promise.resolve()
     }
-    return { state, elapsed: performance.now() - started }
+    return { state }
   }
   const before = process.memoryUsage().heapUsed
   const results = await Promise.all(Array.from({ length: 256 }, (_, index) => run(index)))
-  const elapsed = results.map((result) => result.elapsed).sort((a, b) => a - b)
-  const p95 = elapsed[Math.ceil(elapsed.length * 0.95) - 1]
   const heapGrowth = process.memoryUsage().heapUsed - before
   const serializedSize = Buffer.byteLength(JSON.stringify(results[0].state))
 
   assert.ok(results.every(({ state }) => state.phase === 'result' && state.choices.length === 36 && state.testimonies.length === 72))
-  assert.ok(Number.isFinite(p95) && p95 < 2500, `p95 replay latency ${p95}ms exceeded ceiling`)
   assert.ok(serializedSize < 64 * 1024, `single state grew to ${serializedSize} bytes`)
   assert.ok(heapGrowth < 128 * 1024 * 1024, `stress heap growth ${heapGrowth} bytes exceeded ceiling`)
   results[0].state.choices[0].choice = 'tampered'

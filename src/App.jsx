@@ -202,18 +202,21 @@ function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onTo
       if (event.isComposing || event.key === 'Process' || event.altKey || event.ctrlKey || event.metaKey) return
       if (event.key === 'Escape') { setPanel(null); return }
       if (panel) return
+      const target = event.target instanceof HTMLElement ? event.target : document.activeElement
+      const choiceButton = target?.closest('[data-choice-id]')
+      const interactiveTarget = target?.closest(focusableSelector)
+      if (interactiveTarget && !choiceButton && target !== nextButton.current) return
       if (event.key.toLowerCase() === 'l') { setPanel('ledger'); return }
       if (event.key.toLowerCase() === 'e' || event.key === '4') { setPanel('board'); return }
       if (event.key.toLowerCase() === 's') { onSave(); return }
       if (/^[1-3]$/.test(event.key) && scene) {
         const choice = scene.choices[Number(event.key) - 1]
+        onAudioStart()
         setSelected(choice.id)
         setFeedback({ ok: true, text: '선택이 기록 대기 중이다. Enter로 다음 질문으로 넘긴다.' })
       }
       if (event.key === 'Enter' && selected) {
-        const target = event.target instanceof HTMLElement ? event.target : document.activeElement
-        const choiceButton = target?.closest('[data-choice-id]')
-        const isInteractiveTarget = target?.matches(focusableSelector)
+        const isInteractiveTarget = Boolean(interactiveTarget)
         const isNextButton = target === nextButton.current
         if (isInteractiveTarget && !choiceButton && !isNextButton) return
         if (!choiceButton || choiceButton.dataset.choiceId === selected) {
@@ -273,11 +276,11 @@ function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onTo
   )
 }
 
-function Result({ state, onReplay, onReset, onOpenLedger, onJump, muted, onToggleMute }) {
+function Result({ state, onReplay, onReset, onOpenLedger, onJump, muted, onToggleMute, background = false }) {
   const autopsy = getAutopsy(state)
   const ending = getEnding(state)
   return (
-    <main className="shell result-shell">
+    <main className="shell result-shell" aria-hidden={background ? 'true' : undefined} inert={background ? true : undefined}>
       <div className="eyebrow">CASE CLOSED · LIE AUTOPSY / BRANCH MAP</div>
       <div className={`ending-card ${ending.tone}`}><p>YOUR ENDING · {ending.key.toUpperCase()}</p><h1>{ending.title}</h1><blockquote>{ending.text}</blockquote></div>
       <section className="autopsy-grid">
@@ -350,7 +353,7 @@ export default function App() {
     if (saveState(next)) setHasSave(true)
   }
   const toggleMute = () => setMuted((value) => !value)
-  if (resultLedger) return <><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(false)} onJump={jumpToScene} muted={muted} onToggleMute={toggleMute} /><Ledger state={state} scene={null} onClose={() => setResultLedger(false)} /></>
+  if (resultLedger) return <><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(false)} onJump={jumpToScene} muted={muted} onToggleMute={toggleMute} background /><Ledger state={state} scene={null} onClose={() => setResultLedger(false)} /></>
   if (screen === 'start') return <div className="app"><Start hasSave={hasSave} onStart={() => setScreen('tutorial')} onResume={() => { const saved = loadState(); if (saved?.phase !== 'playing') return; setState(saved); startAudio(); setScreen('game') }} muted={muted} onToggleMute={toggleMute} /></div>
   if (screen === 'tutorial') return <div className="app"><Tutorial onBegin={begin} onBack={() => setScreen('start')} /></div>
   if (screen === 'result' || state.phase === 'result') return <div className="app"><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(true)} onJump={jumpToScene} muted={muted} onToggleMute={toggleMute} /></div>

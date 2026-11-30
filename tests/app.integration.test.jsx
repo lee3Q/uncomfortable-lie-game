@@ -179,6 +179,20 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(screen.queryByText(/저장됨 · 이 브라우저에만 기록/)).toBeNull()
   })
 
+  it('상단 컨트롤에 포커스가 있을 때 숫자 단축키가 선택을 바꾸지 않는다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+
+    const saveButton = screen.getByRole('button', { name: '현재 기록 빠른 저장' })
+    saveButton.focus()
+    fireEvent.keyDown(saveButton, { key: '1' })
+
+    expect(screen.getByRole('button', { name: /1번 진실/ }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('button', { name: /2번 거짓말/ }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByRole('button', { name: /3번 회피/ }).getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('대화상자가 열리면 배경 게임을 보조기술과 키보드에서 격리한다', () => {
     render(<App />)
     clickButton(/심문실 들어가기/)
@@ -442,5 +456,21 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     press('l')
     expect(screen.getByRole('dialog', { name: '진술 수첩' })).toBeTruthy()
     expect(screen.getByText('“기억의 빈틈을 새 문장으로 덮어 둔다.”')).toBeTruthy()
+  })
+
+  it('결과 수첩이 열리면 결과 화면을 보조기술에서 격리한다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+
+    for (let sceneIndex = 0; sceneIndex < 36; sceneIndex += 1) {
+      press('1')
+      press('Enter')
+    }
+
+    clickButton(/진술 수첩 보기/)
+    const result = document.querySelector('.result-shell')
+    expect(result.getAttribute('aria-hidden')).toBe('true')
+    expect(result.hasAttribute('inert')).toBe(true)
   })
 })

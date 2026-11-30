@@ -53,6 +53,7 @@ export function createAudioController(target = globalThis) {
   let pulse = null
   let pulseGain = null
   let heartbeatTimer = null
+  let heartbeatInterval = null
   let muted = false
   let intensity = 0
   let resumeAttempt = 0
@@ -67,6 +68,7 @@ export function createAudioController(target = globalThis) {
         return
       } finally {
         heartbeatTimer = null
+        heartbeatInterval = null
       }
     }
   }
@@ -89,6 +91,7 @@ export function createAudioController(target = globalThis) {
           clearTimer()
         }
       }, interval) ?? null
+      heartbeatInterval = heartbeatTimer === null ? null : interval
     } catch {
       clearTimer()
     }
@@ -173,6 +176,10 @@ export function createAudioController(target = globalThis) {
         startHeartbeat()
         return true
       } catch {
+        started = false
+        resumeAttempt += 1
+        clearTimer()
+        removeVisibilityListener()
         return false
       }
     },
@@ -193,6 +200,8 @@ export function createAudioController(target = globalThis) {
         pulse.frequency.setTargetAtTime(38 + intensity * 24, context.currentTime, 0.12)
         pulseGain.gain.setTargetAtTime(muted ? 0 : intensity * 0.025, context.currentTime, 0.12)
         setMasterGain()
+        const interval = Math.max(560, 1160 - intensity * 480)
+        if (started && heartbeatTimer !== null && heartbeatInterval !== interval) startHeartbeat()
       } catch {
         return
       }
