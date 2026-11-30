@@ -10,6 +10,7 @@ import {
   getScene,
   loadState,
   pinContradiction,
+  replayToScene,
   SAVE_KEY,
   saveState,
   sceneMap,
@@ -210,6 +211,16 @@ test('이전 버전의 핀 저장 데이터는 현재 장면에서 생성된 기
   assert.equal(loaded.sceneIndex, 2)
 })
 
+test('완료 상태의 핀 기록도 저장하고 다시 검증할 수 있다', () => {
+  const storage = memoryStorage()
+  const state = play(Array(36).fill('truth'), true)
+
+  assert.equal(state.phase, 'result')
+  assert.ok(state.pins.length > 0)
+  assert.equal(saveState(state, storage), true)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...state, savedAt: null })
+})
+
 test('불완전하거나 손상된 저장 데이터는 새 게임으로 안전하게 대체된다', () => {
   const storage = memoryStorage()
   storage.setItem('uncomfortable-lie-game-save-v3', '{bad json')
@@ -376,6 +387,18 @@ test('외부 선택과 장면 인자는 현재 그래프 경계를 벗어나지 
   assert.equal(getScene({ currentSceneId: scenes[1].id, sceneIndex: 0 }), null)
   assert.equal(getScene({ currentSceneId: '__proto__', sceneIndex: 99 }), null)
   assert.equal(getScene({ currentSceneId: hostileId, sceneIndex: 0 }), null)
+})
+
+test('장면 재생은 해당 장면 이후에 생성된 핀을 과거 상태에 적용하지 않는다', () => {
+  const stateAtScene20 = play(Array(20).fill('truth'))
+  const clue = stateAtScene20.evidence[1]
+  const target = stateAtScene20.testimonies.find((item) => item.id === clue.targetTestimonyId)
+  const pinnedLater = pinContradiction(stateAtScene20, clue.id, target.id)
+  const replayed = replayToScene(pinnedLater, 3)
+
+  assert.equal(pinnedLater.pins[0].sceneIndex, 20)
+  assert.equal(replayed.sceneIndex, 3)
+  assert.equal(replayed.suspicion, 22)
 })
 
 test('복원 불가능한 상태는 저장 성공으로 보고하지 않는다', () => {

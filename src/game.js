@@ -292,6 +292,17 @@ export function pinContradiction(state, clueId, testimonyId) {
   }
 }
 
+export function replayToScene(state, sceneIndex) {
+  if (!isRecord(state) || !Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length || !Array.isArray(state.choices) || !Array.isArray(state.evidence) || !Array.isArray(state.pins)) return null
+  let next = { ...createInitialState(), phase: 'playing' }
+  for (const choice of state.choices.slice(0, sceneIndex)) next = applyChoice(next, choice.choice)
+  for (const pin of state.pins) {
+    const clueIndex = state.evidence.findIndex((clue) => clue.id === pin.clueId)
+    if (pin.sceneIndex <= sceneIndex && clueIndex >= 0 && clueIndex < sceneIndex) next = pinContradiction(next, pin.clueId, pin.testimonyId)
+  }
+  return next
+}
+
 export function getEnding(state) {
   if (state.selfContradictions >= 5 || state.lieCount >= 22) return endings.exposed
   if (state.evadeCount >= 24) return endings.silence
@@ -545,8 +556,16 @@ function isValidSavedState(parsed) {
   if (parsed.pins.filter((pin) => pin.correct).length !== parsed.correctPins || parsed.pins.filter((pin) => !pin.correct).length !== parsed.incorrectPins) return false
 
   let expected = parsed.phase === 'start' ? createInitialState() : { ...createInitialState(), phase: 'playing' }
-  for (const choice of parsed.choices) expected = applyChoice(expected, choice.choice)
-  for (const pin of parsed.pins) expected = pinContradiction(expected, pin.clueId, pin.testimonyId)
+  for (let index = 1; index <= parsed.sceneIndex; index += 1) {
+    expected = applyChoice(expected, parsed.choices[index - 1].choice)
+    for (const pin of parsed.pins) {
+      if (pin.sceneIndex !== index) continue
+      const playingState = { ...expected, phase: 'playing' }
+      const pinned = pinContradiction(playingState, pin.clueId, pin.testimonyId)
+      if (pinned === playingState) return false
+      expected = { ...pinned, phase: expected.phase }
+    }
+  }
 
   const derivedFields = [
     'phase', 'sceneIndex', 'currentSceneId', 'suspicion', 'composure', 'trust', 'truthPressure',

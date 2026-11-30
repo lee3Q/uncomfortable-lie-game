@@ -9,6 +9,7 @@ import {
   getScene,
   loadState,
   pinContradiction,
+  replayToScene,
   saveState,
   scenes,
 } from './game'
@@ -313,12 +314,8 @@ export default function App() {
   const replay = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); setResultLedger(false); if (saveState(next)) setHasSave(true) }
   const jumpToScene = (sceneIndex) => {
     if (!Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return
-    let next = { ...createInitialState(), phase: 'playing' }
-    for (const choice of state.choices.slice(0, sceneIndex)) next = applyChoice(next, choice.choice)
-    for (const pin of state.pins) {
-      const clueIndex = state.evidence.findIndex((clue) => clue.id === pin.clueId)
-      if (clueIndex >= 0 && clueIndex < sceneIndex) next = pinContradiction(next, pin.clueId, pin.testimonyId)
-    }
+    const next = replayToScene(state, sceneIndex)
+    if (!next) return
     startAudio()
     setState(next)
     setScreen('game')
