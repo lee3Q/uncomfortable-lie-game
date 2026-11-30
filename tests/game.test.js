@@ -2,11 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   applyChoice,
+  clearSavedState,
   createInitialState,
   getEnding,
   getScene,
   loadState,
   pinContradiction,
+  SAVE_KEY,
   saveState,
   sceneMap,
   scenes,
@@ -165,6 +167,11 @@ test('저장소 quota 오류와 내부 필드 변조는 게임을 중단시키�
   const corrupted = JSON.parse(storage.getItem('uncomfortable-lie-game-save-v3'))
   corrupted.suspicion = 'high'
   storage.setItem('uncomfortable-lie-game-save-v3', JSON.stringify(corrupted))
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...state, savedAt: null })
+
+  const backupCorrupted = JSON.parse(storage.getItem(`${SAVE_KEY}-backup`))
+  backupCorrupted.suspicion = 'high'
+  storage.setItem(`${SAVE_KEY}-backup`, JSON.stringify(backupCorrupted))
   assert.equal(loadState(storage), null)
 })
 
@@ -239,5 +246,64 @@ test('저장 검증은 같은 단서에 두 번 꽂은 모순 핀을 거부한�
   duplicatePin.correctPins += 1
 
   saveState(duplicatePin, storage)
+  assert.equal(loadState(storage), null)
+})
+
+test('부분 저장과 재시도는 마지막 정상 스냅샷을 보존하고 최신 상태로 복구한다', () => {
+  const values = new Map()
+  let writeCount = 0
+  let failOnWrite = null
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      writeCount += 1
+      if (writeCount === failOnWrite) {
+        values.set(key, value.slice(0, 9))
+        throw new Error('simulated partial write')
+      }
+      values.set(key, value)
+    },
+    removeItem: (key) => values.delete(key),
+  }
+  const first = play(['truth'])
+  const second = play(['truth', 'lie'])
+
+  assert.equal(saveState(first, storage), true)
+  failOnWrite = writeCount + 1
+  assert.equal(saveState(second, storage), false)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...first, savedAt: null })
+
+  failOnWrite = null
+  assert.equal(saveState(second, storage), true)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
+})
+
+test('백업 슬롯의 부분 기록은 검증된 주 슬롯의 저장 성공을 가리지 않는다', () => {
+  const values = new Map()
+  let writeCount = 0
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      writeCount += 1
+      if (writeCount === 4) {
+        values.set(key, value.slice(0, 9))
+        throw new Error('simulated backup partial write')
+      }
+      values.set(key, value)
+    },
+    removeItem: (key) => values.delete(key),
+  }
+  const first = play(['truth'])
+  const second = play(['truth', 'lie'])
+
+  assert.equal(saveState(first, storage), true)
+  assert.equal(saveState(second, storage), true)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
+})
+
+test('리셋은 주 슬롯과 백업 슬롯을 함께 비운다', () => {
+  const storage = memoryStorage()
+  assert.equal(saveState(play(['truth']), storage), true)
+  assert.equal(clearSavedState(storage), true)
   assert.equal(loadState(storage), null)
 })

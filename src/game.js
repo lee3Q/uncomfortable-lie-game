@@ -1,4 +1,5 @@
 export const SAVE_KEY = 'uncomfortable-lie-game-save-v3'
+const BACKUP_SAVE_KEY = `${SAVE_KEY}-backup`
 
 const choiceLabels = Object.freeze({ truth: '진실', lie: '거짓말', evade: '회피' })
 
@@ -373,11 +374,39 @@ function isValidSavedState(parsed) {
     && JSON.stringify(parsed.pins) === JSON.stringify(expected.pins)
 }
 
+function readSavedState(storage, key) {
+  try {
+    const raw = storage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    return isValidSavedState(parsed) ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function writeVerifiedState(storage, key, serialized) {
+  try {
+    storage.setItem(key, serialized)
+    return storage.getItem(key) === serialized
+  } catch {
+    return false
+  }
+}
+
+function savedAtRank(value) {
+  if (typeof value !== 'string') return Number.NEGATIVE_INFINITY
+  const timestamp = Date.parse(value)
+  return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY
+}
+
 export function saveState(state, storage = getStorage()) {
   if (!storage || !isValidSavedState(state)) return false
   try {
     const payload = { ...state, savedAt: new Date().toISOString() }
-    storage.setItem(SAVE_KEY, JSON.stringify(payload))
+    const serialized = JSON.stringify(payload)
+    if (!writeVerifiedState(storage, SAVE_KEY, serialized)) return false
+    writeVerifiedState(storage, BACKUP_SAVE_KEY, serialized)
     return true
   } catch {
     return false
@@ -386,24 +415,22 @@ export function saveState(state, storage = getStorage()) {
 
 export function loadState(storage = getStorage()) {
   if (!storage) return null
-  try {
-    const raw = storage.getItem(SAVE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (!isValidSavedState(parsed)) return null
-    return { ...createInitialState(), ...parsed }
-  } catch {
-    return null
-  }
+  const candidates = [readSavedState(storage, SAVE_KEY), readSavedState(storage, BACKUP_SAVE_KEY)].filter(Boolean)
+  if (candidates.length === 0) return null
+  candidates.sort((left, right) => savedAtRank(right.savedAt) - savedAtRank(left.savedAt))
+  return { ...createInitialState(), ...candidates[0] }
 }
 
 export function clearSavedState(storage = getStorage()) {
-  try {
-    storage?.removeItem(SAVE_KEY)
-    return true
-  } catch {
-    return false
+  let cleared = true
+  for (const key of [SAVE_KEY, BACKUP_SAVE_KEY]) {
+    try {
+      storage?.removeItem(key)
+    } catch {
+      cleared = false
+    }
   }
+  return cleared
 }
 
 export const choiceText = choiceLabels
