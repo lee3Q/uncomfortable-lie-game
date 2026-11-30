@@ -3,6 +3,7 @@ import {
   applyChoice,
   clearSavedState,
   createInitialState,
+  getCrossActCallback,
   getAutopsy,
   getEnding,
   getScene,
@@ -11,6 +12,8 @@ import {
   saveState,
   scenes,
 } from './game'
+import { createAudioController } from './audio'
+import AutopsyMap from './components/AutopsyMap'
 
 const keys = { truth: '1', lie: '2', evade: '3' }
 const focusableSelector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -69,7 +72,11 @@ function Meter({ label, value, tone, hint }) {
   )
 }
 
-function Start({ hasSave, onStart, onResume }) {
+function AudioToggle({ muted, onToggleMute }) {
+  return <button className="utility-button audio-toggle" onClick={onToggleMute} aria-pressed={muted} aria-label={muted ? '소리 켜기' : '소리 끄기'}>{muted ? '소리 켜기' : '소리 끄기'}</button>
+}
+
+function Start({ hasSave, onStart, onResume, muted, onToggleMute }) {
   return (
     <main className="shell landing">
       <div className="eyebrow">CASE FILE 06 · OFFLINE / SINGLE PLAYER</div>
@@ -77,6 +84,7 @@ function Start({ hasSave, onStart, onResume }) {
       <p className="lead">대답하는 순간, 상대는 네 말보다<br />말하지 않은 것을 기억한다.</p>
       <div className="landing-card">
         <p>6막 · 36씬 · 6개의 결말</p>
+        <AudioToggle muted={muted} onToggleMute={onToggleMute} />
         <button className="button button-primary" onClick={onStart}>심문실 들어가기 <span>↗</span></button>
         {hasSave && <button className="button button-quiet" onClick={onResume}>이어서 기록 열기 <span>→</span></button>}
         <p className="hint">1–3 선택 · 4 단서 보드 · L 진술 수첩 · E 보드 · S 저장 · Esc 닫기</p>
@@ -101,12 +109,13 @@ function Tutorial({ onBegin, onBack }) {
   )
 }
 
-function TopBar({ onReset, onOpenLedger, onOpenBoard, onSave, notice }) {
+function TopBar({ onReset, onOpenLedger, onOpenBoard, onSave, notice, muted, onToggleMute }) {
   return (
     <header className="topbar">
       <div><span className="brand">불편한 거짓말</span><span className="case-id">CASE 06 / 오프라인 기록</span></div>
       <div className="top-actions">
         {notice && <span className="save-notice" role="status">{notice}</span>}
+        <AudioToggle muted={muted} onToggleMute={onToggleMute} />
         <button className="utility-button" onClick={onSave} aria-label="현재 기록 빠른 저장">S 저장</button>
         <button className="utility-button" onClick={onOpenLedger} aria-label="진술 수첩 열기">L 수첩</button>
         <button className="utility-button" onClick={onOpenBoard} aria-label="단서와 모순 보드 열기">E 보드</button>
@@ -176,7 +185,7 @@ function ChoiceButton({ choice, selected, onChoose }) {
   return <button className={`choice-card ${selected ? 'selected' : ''}`} onClick={onChoose} aria-pressed={selected} aria-label={`${keys[choice.id]}번 ${choice.label}: ${choice.text}`}><span className="choice-number">{keys[choice.id]}</span><span className="choice-copy"><strong>{choice.label}</strong><small>{choice.text}</small></span><span className="choice-arrow">→</span></button>
 }
 
-function Game({ state, setState, onReset, onSave, notice, setNotice }) {
+function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onToggleMute, onAudioStart }) {
   const scene = getScene(state)
   const [selected, setSelected] = useState(null)
   const [panel, setPanel] = useState(null)
@@ -204,7 +213,7 @@ function Game({ state, setState, onReset, onSave, notice, setNotice }) {
   }, [panel, scene, selected, onSave])
   if (!scene) return null
   const currentChoice = scene.choices.find((choice) => choice.id === selected)
-  const choose = (choice) => { setSelected(choice); setFeedback(null) }
+  const choose = (choice) => { onAudioStart(); setSelected(choice); setFeedback(null) }
   const next = () => {
     if (!selected) return
     setState((current) => applyChoice(current, selected, scene))
@@ -218,10 +227,12 @@ function Game({ state, setState, onReset, onSave, notice, setNotice }) {
     const pin = after.pins.find((item) => item.clueId === clueId)
     setFeedback({ ok: pin?.correct, text: pin?.correct ? '정확한 모순이다. 진술의 시간축이 맞물렸다.' : '이 연결은 기록에 남았지만 모순으로 확인되지 않았다.' })
   }
+  const callback = getCrossActCallback(state, scene)
   const cross = scene.crossExamines && state.choices.find((item) => item.sceneId === scene.crossExamines)
+  const visibleChoices = callback?.choices || scene.choices
   return (
     <main className="shell game-shell">
-      <TopBar onReset={onReset} onOpenLedger={() => setPanel('ledger')} onOpenBoard={() => setPanel('board')} onSave={onSave} notice={notice} />
+      <TopBar onReset={onReset} onOpenLedger={() => setPanel('ledger')} onOpenBoard={() => setPanel('board')} onSave={onSave} notice={notice} muted={muted} onToggleMute={onToggleMute} />
       <div className="progress-line"><span style={{ width: `${(state.sceneIndex / scenes.length) * 100}%` }} /></div>
       <div className="game-grid">
         <Axes state={state} />
@@ -229,8 +240,9 @@ function Game({ state, setState, onReset, onSave, notice, setNotice }) {
           <div className="scene-kicker"><span>{scene.actTitle}</span><span>{String(scene.index + 1).padStart(2, '0')} / {scenes.length} · {scene.place}</span></div>
           <p className="scene-subtitle">{scene.actSubtitle}</p>
           <div className="question-block"><div className="avatar" aria-hidden="true">{scene.speaker.slice(0, 1)}</div><div><p className="speaker">{scene.speaker} · 질문을 바꿔 말하지 않는다</p><h2 id="scene-question">“{scene.prompt}”</h2></div></div>
-          {cross && <div className="cross-exam" role="note"><span>두 막 전의 네 진술</span><p>“{state.testimonies.find((item) => item.id === `${cross.sceneId}-player`)?.line || '기록을 찾는 중'}”</p><small>이번 대답이 달라지면 자기모순으로 기록된다.</small></div>}
-          <div className="choice-area"><p className="choice-label">어떻게 대답할까? <span>숫자키 1–3 · 4 보드</span></p><div className="choice-list">{scene.choices.map((choice) => <ChoiceButton key={choice.id} choice={choice} selected={selected === choice.id} onChoose={() => choose(choice.id)} />)}</div></div>
+          {callback && <div className="cross-exam dynamic-callback" role="note"><span>ACT {callback.sourceSceneIndex < 6 ? '01' : callback.sourceSceneIndex < 12 ? '02' : '03'} · 기록 콜백</span><p>“{callback.quote}”</p><strong>{callback.prompt}</strong><small>{callback.discrepancy}</small></div>}
+          {!callback && cross && <div className="cross-exam" role="note"><span>두 막 전의 네 진술</span><p>“{state.testimonies.find((item) => item.id === `${cross.sceneId}-player`)?.line || '기록을 찾는 중'}”</p><small>이번 대답이 달라지면 자기모순으로 기록된다.</small></div>}
+          <div className="choice-area"><p className="choice-label">{callback ? '대질에 어떻게 응할까?' : '어떻게 대답할까?'} <span>숫자키 1–3 · 4 보드</span></p><div className="choice-list">{visibleChoices.map((choice) => <ChoiceButton key={choice.id} choice={choice} selected={selected === choice.id} onChoose={() => choose(choice.id)} />)}</div></div>
           {selected && <div className="reaction" aria-live="polite"><div><span>미세 반응</span><p>{scene.clue.body}</p></div><div className="micro-tell"><span>네가 남긴 흔적</span><p>멈춤 {currentChoice.id === 'evade' ? '2.6' : currentChoice.id === 'lie' ? '0.4' : '1.8'}초 · {currentChoice.id === 'evade' ? '주어를 지웠다' : currentChoice.id === 'lie' ? '문장을 잘랐다' : '구체적인 시각을 덧붙였다'}</p></div></div>}
           <div className="scene-actions"><button ref={nextButton} className="button button-primary next-button" disabled={!selected} onClick={next}>{state.sceneIndex === scenes.length - 1 ? '최종 기록 남기기' : '다음 질문'} <span>↗</span></button><button className="button button-quiet" onClick={() => setPanel('board')}>단서 핀 꽂기 <span>E</span></button></div>
         </section>
@@ -241,7 +253,7 @@ function Game({ state, setState, onReset, onSave, notice, setNotice }) {
   )
 }
 
-function Result({ state, onReplay, onReset, onOpenLedger }) {
+function Result({ state, onReplay, onReset, onOpenLedger, onJump, muted, onToggleMute }) {
   const autopsy = getAutopsy(state)
   const ending = getEnding(state)
   return (
@@ -252,8 +264,9 @@ function Result({ state, onReplay, onReset, onOpenLedger }) {
         <div><div className="section-label">거짓말 해부</div><h2>남겨진 흔적</h2><div className="result-meters"><Meter label="의심도" value={state.suspicion} tone="red" /><Meter label="평정심" value={state.composure} tone="gold" /><Meter label="관계 신뢰" value={state.trust} tone="blue" /><Meter label="진실 압박" value={state.truthPressure} tone="rose" /></div></div>
         <div><div className="section-label">선택 비율</div><h2>분기 지도</h2><div className="branch-list">{autopsy.branchMap.map((item) => <div className="branch-row" key={item.label}><span>{item.label}</span><strong className={item.tone}>{item.value}</strong></div>)}</div><p className="autopsy-note">모순 핀 정확도 {autopsy.pinAccuracy}% · 자기모순 {autopsy.selfContradictions}회 · 총 진술 {autopsy.choiceTotal}개</p></div>
       </section>
+      <AutopsyMap autopsy={autopsy} onJump={onJump} />
       <section className="ending-map"><div className="section-label">가능한 여섯 결말</div><div className="ending-map-grid">{Object.values({ clear: '기록된 진실', confession: '늦은 자백', exposed: '문장 사이의 들통', fracture: '먼저 무너진 평정', silence: '아무도 답하지 않은 밤', witness: '불편한 증인' }).map((title) => <span className={title === ending.title ? 'current' : ''} key={title}>{title}</span>)}</div></section>
-      <div className="result-actions"><button className="button button-primary" onClick={onReplay}>다시 심문하기 <span>↺</span></button><button className="button button-quiet" onClick={onOpenLedger}>진술 수첩 보기 <span>L</span></button><button className="text-button" onClick={onReset}>시작 화면으로</button></div>
+      <div className="result-actions"><button className="button button-primary" onClick={onReplay}>다시 심문하기 <span>↺</span></button><button className="button button-quiet" onClick={onOpenLedger}>진술 수첩 보기 <span>L</span></button><AudioToggle muted={muted} onToggleMute={onToggleMute} /><button className="text-button" onClick={onReset}>시작 화면으로</button></div>
     </main>
   )
 }
@@ -266,16 +279,41 @@ export default function App() {
   })
   const [notice, setNotice] = useState('')
   const [resultLedger, setResultLedger] = useState(false)
+  const [muted, setMuted] = useState(false)
+  const audioRef = useRef(null)
   const hasSave = Boolean(loadState())
 
   useEffect(() => { if (state.phase !== 'start') saveState(state) }, [state])
+  useEffect(() => {
+    audioRef.current = createAudioController()
+    return () => audioRef.current?.stop()
+  }, [])
+  useEffect(() => {
+    audioRef.current?.setMuted(muted)
+    audioRef.current?.update(state)
+  }, [muted, state.suspicion, state.truthPressure])
   const save = () => { setNotice(saveState(state) ? '저장됨 · 이 브라우저에만 기록' : '저장할 수 없음 · 브라우저 저장소를 확인'); window.setTimeout(() => setNotice(''), 2400) }
-  const begin = () => { const next = { ...createInitialState(), phase: 'playing' }; setState(next); setScreen('game'); saveState(next) }
+  const startAudio = () => audioRef.current?.start()
+  const begin = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); saveState(next) }
   const reset = () => { clearSavedState(); setState(createInitialState()); setScreen('start'); setResultLedger(false) }
-  const replay = () => { const next = { ...createInitialState(), phase: 'playing' }; setState(next); setScreen('game'); setResultLedger(false); saveState(next) }
-  if (resultLedger) return <><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(false)} /><Ledger state={state} scene={null} onClose={() => setResultLedger(false)} /></>
-  if (screen === 'start') return <div className="app"><Start hasSave={hasSave} onStart={() => setScreen('tutorial')} onResume={() => setScreen('game')} /></div>
+  const replay = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); setResultLedger(false); saveState(next) }
+  const jumpToScene = (sceneIndex) => {
+    if (!Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return
+    let next = { ...createInitialState(), phase: 'playing' }
+    for (const choice of state.choices.slice(0, sceneIndex)) next = applyChoice(next, choice.choice)
+    for (const pin of state.pins) {
+      const clueIndex = state.evidence.findIndex((clue) => clue.id === pin.clueId)
+      if (clueIndex >= 0 && clueIndex < sceneIndex) next = pinContradiction(next, pin.clueId, pin.testimonyId)
+    }
+    startAudio()
+    setState(next)
+    setScreen('game')
+    setResultLedger(false)
+  }
+  const toggleMute = () => setMuted((value) => !value)
+  if (resultLedger) return <><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(false)} onJump={jumpToScene} muted={muted} onToggleMute={toggleMute} /><Ledger state={state} scene={null} onClose={() => setResultLedger(false)} /></>
+  if (screen === 'start') return <div className="app"><Start hasSave={hasSave} onStart={() => setScreen('tutorial')} onResume={() => { startAudio(); setScreen('game') }} muted={muted} onToggleMute={toggleMute} /></div>
   if (screen === 'tutorial') return <div className="app"><Tutorial onBegin={begin} onBack={() => setScreen('start')} /></div>
-  if (screen === 'result' || state.phase === 'result') return <div className="app"><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(true)} /></div>
-  return <div className="app"><Game state={state} setState={setState} onReset={reset} onSave={save} notice={notice} setNotice={setNotice} /></div>
+  if (screen === 'result' || state.phase === 'result') return <div className="app"><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(true)} onJump={jumpToScene} muted={muted} onToggleMute={toggleMute} /></div>
+  return <div className="app"><Game state={state} setState={setState} onReset={reset} onSave={save} notice={notice} setNotice={setNotice} muted={muted} onToggleMute={toggleMute} onAudioStart={startAudio} /></div>
 }

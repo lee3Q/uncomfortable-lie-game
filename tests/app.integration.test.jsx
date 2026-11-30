@@ -84,6 +84,29 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(screen.getByText(/CASE CLOSED · LIE AUTOPSY/)).toBeTruthy()
     expect(screen.getByText('거짓말 해부')).toBeTruthy()
     expect(screen.getByText(/가능한 여섯 결말/)).toBeTruthy()
+    expect(screen.getByRole('img', { name: /거짓말이 번진 경로/ })).toBeTruthy()
+    expect(screen.getByText('REPLAY JUMP POINTS')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /SCENE 03 다시 보기/ }))
+    expect(screen.getByText(/1:31 · 주방 문/)).toBeTruthy()
+  })
+
+  it('Act 4에서 이전 막의 거짓말을 정확히 인용하고 대질 분기를 키보드로 고른다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+
+    clickButton(/2번 거짓말/)
+    clickButton(/다음 질문/)
+    for (let sceneIndex = 1; sceneIndex < 18; sceneIndex += 1) {
+      clickButton(/1번 진실/)
+      clickButton(/다음 질문/)
+    }
+
+    expect(screen.getByText(/ACT 01 · 기록 콜백/)).toBeTruthy()
+    expect(screen.getAllByText(/아니\. 복도 끝에서 기다리고 있었어\./).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: /기록을 인정한다/ })).toBeTruthy()
+    press('2')
+    expect(screen.getByRole('button', { name: /세부를 다시 바꾼다/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('손상된 localStorage에서도 새 타이틀 화면으로 안전하게 복구한다', () => {

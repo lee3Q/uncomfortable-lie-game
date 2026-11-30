@@ -115,6 +115,33 @@ export const rounds = scenes
 export const sceneMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(scenes.map((scene) => [scene.id, scene]))))
 const clueMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(scenes.map((scene) => [scene.clue.id, scene.clue]))))
 
+function lieTestimoniesFor(state) {
+  if (!isRecord(state) || !Array.isArray(state.testimonies)) return []
+  return state.testimonies.filter((item) => item.type === 'player' && item.choice === 'lie' && item.sceneIndex < 18)
+}
+
+export function getCrossActCallback(state, scene = getScene(state)) {
+  if (!scene || scene.act < 4) return null
+  const lies = lieTestimoniesFor(state)
+  if (lies.length === 0) return null
+  const source = lies[(scene.index - 18) % lies.length]
+  const sourceScene = sceneMap[source.sceneId]
+  if (!sourceScene) return null
+  return {
+    sourceSceneId: source.sceneId,
+    sourceSceneIndex: source.sceneIndex,
+    sourceSpeaker: sourceScene.speaker,
+    quote: source.line,
+    discrepancy: sourceScene.clue.body,
+    prompt: `${scene.speaker}가 네 기록을 펼친다. “${source.line}”라고 했지. 그런데 ${sourceScene.place}의 기록은 서로 다른 순서를 말하고 있어.`,
+    choices: [
+      { id: 'truth', label: '기록을 인정한다', text: `“${source.line}”을 유지하고, 확인할 수 있는 부분부터 설명한다.` },
+      { id: 'lie', label: '세부를 다시 바꾼다', text: '기억의 빈틈을 새 문장으로 덮어 둔다.' },
+      { id: 'evade', label: '질문을 되돌린다', text: '기록의 주어를 지우고 다른 사람의 순서를 묻는다.' },
+    ],
+  }
+}
+
 export const endings = {
   clear: { key: 'clear', title: '기록된 진실', tone: 'good', text: '너는 모든 사실을 소유하지 못했지만, 확인할 수 있는 것과 감당해야 할 것을 구분했다. 누군가의 신뢰는 완벽한 대답보다 정확한 기록에서 시작된다.' },
   confession: { key: 'confession', title: '늦은 자백', tone: 'warm', text: '몇 번의 거짓말 뒤에 도착한 진실은 늦었지만, 늦었다는 사실까지 숨기지 않았다. 방 안의 사람들은 처음으로 네 문장을 끝까지 들었다.' },
@@ -257,6 +284,39 @@ export function getAutopsy(state) {
   const ending = getEnding(state)
   const choiceTotal = state.choices.length || 1
   const accuracyTotal = state.correctPins + state.incorrectPins
+  const lieNodes = state.choices
+    .filter((choice) => choice.choice === 'lie')
+    .map((choice) => {
+      const testimony = state.testimonies.find((item) => item.id === `${choice.sceneId}-player`)
+      return {
+        id: choice.sceneId,
+        sceneId: choice.sceneId,
+        sceneIndex: choice.sceneIndex,
+        act: choice.act,
+        line: testimony?.line || '',
+        selfContradiction: choice.selfContradiction,
+      }
+    })
+  const pinNodes = state.pins.map((pin) => {
+    const clue = state.evidence.find((item) => item.id === pin.clueId)
+    const sourceScene = clue ? sceneMap[clue.id.replace('-clue', '')] : null
+    return {
+      ...pin,
+      sceneId: sourceScene?.id || null,
+      sceneIndex: sourceScene?.index ?? null,
+      label: clue?.label || '기록되지 않은 단서',
+    }
+  })
+  const actBranches = Array.from({ length: 6 }, (_, index) => {
+    const actChoices = state.choices.filter((choice) => choice.act === index + 1)
+    return {
+      act: index + 1,
+      title: scenes[index * 6].actTitle,
+      truth: actChoices.filter((choice) => choice.choice === 'truth').length,
+      lie: actChoices.filter((choice) => choice.choice === 'lie').length,
+      evade: actChoices.filter((choice) => choice.choice === 'evade').length,
+    }
+  })
   return {
     ending,
     choiceTotal: state.choices.length,
@@ -265,6 +325,10 @@ export function getAutopsy(state) {
     evadeRatio: Math.round((state.evadeCount / choiceTotal) * 100),
     pinAccuracy: accuracyTotal ? Math.round((state.correctPins / accuracyTotal) * 100) : 0,
     selfContradictions: state.selfContradictions,
+    lieNodes,
+    pinNodes,
+    actBranches,
+    replayPoints: lieNodes.map((node) => ({ sceneId: node.sceneId, sceneIndex: node.sceneIndex, label: `SCENE ${String(node.sceneIndex + 1).padStart(2, '0')} 다시 보기` })),
     branchMap: [
       { label: '진실을 선택한 횟수', value: state.truthCount, tone: 'good' },
       { label: '거짓말을 선택한 횟수', value: state.lieCount, tone: 'danger' },

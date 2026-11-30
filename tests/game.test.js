@@ -4,6 +4,8 @@ import {
   applyChoice,
   clearSavedState,
   createInitialState,
+  getAutopsy,
+  getCrossActCallback,
   getEnding,
   getScene,
   loadState,
@@ -137,6 +139,28 @@ test('자기모순은 두 막 뒤의 과거 진술과 다른 답을 고를 때 �
   ])
   assert.equal(state.selfContradictions, 6)
   assert.ok(state.choices.slice(18).every((choice) => choice.selfContradiction))
+})
+
+test('4막 콜백은 1막부터 3막까지의 거짓말 문장을 그대로 인용하고 세 갈래 대답을 제공한다', () => {
+  const state = play(['lie', ...Array(17).fill('truth')])
+  const source = state.testimonies.find((item) => item.type === 'player' && item.choice === 'lie')
+  const callback = getCrossActCallback(state, getScene(state))
+
+  assert.equal(getScene(state).act, 4)
+  assert.equal(callback.quote, source.line)
+  assert.ok(callback.prompt.includes(source.line))
+  assert.deepEqual(callback.choices.map((choice) => choice.id), ['truth', 'lie', 'evade'])
+})
+
+test('해부 데이터는 막별 거짓말, 핀 결과, 다시 보기 지점을 보존한다', () => {
+  const state = play(['lie', 'truth', 'evade', 'lie'])
+  const autopsy = getAutopsy(state)
+
+  assert.equal(autopsy.lieNodes.length, 2)
+  assert.equal(autopsy.actBranches[0].lie, 2)
+  assert.equal(autopsy.actBranches[0].truth, 1)
+  assert.deepEqual(autopsy.replayPoints.map((point) => point.sceneIndex), [0, 3])
+  assert.equal(autopsy.pinNodes.length, 0)
 })
 
 test('저장하고 불러온 상태는 핵심 기록과 현재 씬을 보존한다', () => {

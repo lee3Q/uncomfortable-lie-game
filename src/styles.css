@@ -956,6 +956,190 @@ button:disabled {
   margin-top: 44px;
 }
 
+.autopsy-map {
+  border-top: 1px solid var(--line);
+  margin-top: 54px;
+  padding-top: 24px;
+}
+
+.autopsy-map h2 {
+  font-family: 'Nanum Myeongjo', serif;
+  font-size: 29px;
+  font-weight: 400;
+  letter-spacing: -.08em;
+  margin: 12px 0 10px;
+}
+
+.autopsy-map-intro {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 0 0 20px;
+  max-width: 700px;
+}
+
+.autopsy-map-frame {
+  background: #121419;
+  border: 1px solid var(--line);
+  overflow-x: auto;
+  padding: 13px;
+}
+
+.autopsy-map-frame svg {
+  display: block;
+  min-width: 690px;
+  width: 100%;
+}
+
+.autopsy-spine,
+.autopsy-branch {
+  fill: none;
+  stroke: #3d4149;
+  stroke-width: 1;
+}
+
+.autopsy-act-node circle {
+  fill: #20232a;
+  stroke: #6b707b;
+  stroke-width: 1;
+}
+
+.autopsy-act-node text {
+  fill: #e2ded7;
+  font: 10px 'IBM Plex Mono', monospace;
+}
+
+.autopsy-act-node .autopsy-act-count,
+.autopsy-act-node .autopsy-act-label {
+  fill: var(--dim);
+  font-size: 8px;
+}
+
+.autopsy-lie-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.autopsy-lie-node circle {
+  fill: var(--red);
+  stroke: #f3b1a7;
+  stroke-width: 1;
+}
+
+.autopsy-lie-node circle.compounded {
+  fill: #f0d071;
+  stroke: #fff0bc;
+}
+
+.autopsy-lie-node text,
+.autopsy-pin-node text,
+.autopsy-axis-label {
+  fill: #aaaeb7;
+  font: 8px 'IBM Plex Mono', monospace;
+}
+
+.autopsy-lie-node:hover circle,
+.autopsy-lie-node:focus circle {
+  stroke: #fff;
+  stroke-width: 2;
+}
+
+.autopsy-pin-node path {
+  fill: #65707d;
+  stroke: #aeb8c4;
+  stroke-width: 1;
+}
+
+.autopsy-pin-node.success path {
+  fill: #6da57d;
+  stroke: #b7e0bd;
+}
+
+.autopsy-pin-node.failed path {
+  fill: #9a5e5b;
+  stroke: #e6a29a;
+}
+
+.autopsy-pin-node.success text {
+  fill: #a8d4ad;
+}
+
+.autopsy-pin-node.failed text {
+  fill: #e19a91;
+}
+
+.autopsy-axis-label {
+  fill: #737984;
+  font-size: 7px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.autopsy-map-meta {
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  font: 10px 'IBM Plex Mono', monospace;
+  gap: 10px 18px;
+  margin-top: 13px;
+}
+
+.legend-dot {
+  border-radius: 50%;
+  display: inline-block;
+  height: 7px;
+  margin-right: 6px;
+  width: 7px;
+}
+
+.legend-dot.lie { background: var(--red); }
+.legend-dot.pin { background: #6da57d; }
+.legend-dot.failed { background: #9a5e5b; }
+
+.replay-points {
+  border-top: 1px solid var(--line);
+  margin-top: 22px;
+  padding-top: 18px;
+}
+
+.replay-point {
+  background: transparent;
+  border: 1px solid #47424a;
+  color: #d7b8b2;
+  cursor: pointer;
+  font: 10px 'IBM Plex Mono', monospace;
+  margin: 10px 8px 0 0;
+  padding: 8px 10px;
+}
+
+.replay-point:hover {
+  border-color: var(--red);
+  color: #fff;
+}
+
+.replay-point span {
+  color: var(--red);
+  margin-left: 8px;
+}
+
+.dynamic-callback strong {
+  color: #f0d2ca;
+  display: block;
+  font-family: 'Nanum Myeongjo', serif;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.65;
+  margin-top: 10px;
+}
+
+.dynamic-callback small {
+  color: #bc9791;
+  display: block;
+  font-size: 11px;
+  line-height: 1.6;
+  margin-top: 11px;
+}
+
 @media (max-width: 820px) {
   .shell {
     padding-left: 24px;

@@ -1,0 +1,139 @@
+const clamp = (value) => Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0))
+
+function reducedMotion(target) {
+  try {
+    return Boolean(target?.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  } catch {
+    return false
+  }
+}
+
+function audioContextConstructor(target) {
+  return target?.AudioContext || target?.webkitAudioContext || null
+}
+
+function createHeartbeat(context, output, intensity) {
+  const now = context.currentTime
+  const beat = (offset, duration, frequency, volume) => {
+    const oscillator = context.createOscillator()
+    const gain = context.createGain()
+    oscillator.type = 'sine'
+    oscillator.frequency.setValueAtTime(frequency, now + offset)
+    gain.gain.setValueAtTime(0.0001, now + offset)
+    gain.gain.exponentialRampToValueAtTime(volume, now + offset + 0.012)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + duration)
+    oscillator.connect(gain)
+    gain.connect(output)
+    oscillator.start(now + offset)
+    oscillator.stop(now + offset + duration + 0.02)
+  }
+  const volume = 0.018 + intensity * 0.042
+  beat(0, 0.18, 68, volume)
+  beat(0.21, 0.14, 58, volume * 0.72)
+}
+
+export function createAudioController(target = globalThis) {
+  const Context = audioContextConstructor(target)
+  const disabled = !Context || reducedMotion(target)
+  let context = null
+  let master = null
+  let pulse = null
+  let pulseGain = null
+  let heartbeatTimer = null
+  let muted = false
+  let intensity = 0
+
+  const clearTimer = () => {
+    if (heartbeatTimer !== null) {
+      target.clearInterval?.(heartbeatTimer)
+      heartbeatTimer = null
+    }
+  }
+
+  const setMasterGain = () => {
+    if (!master || !context) return
+    master.gain.setTargetAtTime(muted ? 0 : 0.06 + intensity * 0.1, context.currentTime, 0.08)
+  }
+
+  const startHeartbeat = () => {
+    clearTimer()
+    if (disabled || muted || !context || !master) return
+    createHeartbeat(context, master, intensity)
+    const interval = Math.max(560, 1160 - intensity * 480)
+    heartbeatTimer = target.setInterval?.(() => createHeartbeat(context, master, intensity), interval) ?? null
+  }
+
+  const ensureGraph = () => {
+    if (disabled || context) return
+    try {
+      context = new Context()
+      master = context.createGain()
+      pulse = context.createOscillator()
+      pulseGain = context.createGain()
+      pulse.type = 'sine'
+      pulse.connect(pulseGain)
+      pulseGain.connect(master)
+      master.connect(context.destination)
+      pulse.start()
+    } catch {
+      context = null
+      master = null
+      pulse = null
+      pulseGain = null
+    }
+  }
+
+  return {
+    start() {
+      if (disabled || muted) return false
+      ensureGraph()
+      if (!context || !master || !pulse || !pulseGain) return false
+      try {
+        context.resume?.()
+        setMasterGain()
+        startHeartbeat()
+        return true
+      } catch {
+        return false
+      }
+    },
+    update({ suspicion = 0, truthPressure = 0 } = {}) {
+      intensity = (clamp(suspicion) + clamp(truthPressure)) / 200
+      if (disabled) return
+      if (!context || !pulse || !pulseGain) return
+      try {
+        pulse.frequency.setTargetAtTime(38 + intensity * 24, context.currentTime, 0.12)
+        pulseGain.gain.setTargetAtTime(muted ? 0 : intensity * 0.025, context.currentTime, 0.12)
+        setMasterGain()
+      } catch {
+        return
+      }
+    },
+    setMuted(nextMuted) {
+      muted = Boolean(nextMuted)
+      setMasterGain()
+      if (muted) clearTimer()
+      else if (context) startHeartbeat()
+    },
+    isMuted() {
+      return muted
+    },
+    stop() {
+      clearTimer()
+      try {
+        pulse?.stop()
+        context?.close?.()
+      } catch {
+        return
+      } finally {
+        context = null
+        master = null
+        pulse = null
+        pulseGain = null
+      }
+    },
+    isDisabled() {
+      return disabled
+    },
+  }
+}
