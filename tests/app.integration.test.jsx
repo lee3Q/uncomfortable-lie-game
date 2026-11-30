@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import AutopsyMap from '../src/components/AutopsyMap'
-import { createInitialState, loadState, SAVE_KEY, saveState } from '../src/game'
+import { applyChoice, createInitialState, loadState, SAVE_KEY, saveState } from '../src/game'
 
 const styles = readFileSync('src/styles.css', 'utf8')
 
@@ -129,7 +129,8 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
   })
 
   it('저장소가 리셋을 무시하면 남은 기록을 다시 열 수 있게 보인다', () => {
-    expect(saveState({ ...createInitialState(), phase: 'playing' }, window.localStorage)).toBe(true)
+    const saved = applyChoice({ ...createInitialState(), phase: 'playing' }, 'truth')
+    expect(saveState(saved, window.localStorage)).toBe(true)
     expect(window.localStorage.getItem(SAVE_KEY)).toBeTruthy()
     vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {})
 
@@ -139,6 +140,17 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(window.localStorage.getItem(SAVE_KEY)).toBeTruthy()
     expect(loadState(window.localStorage)).toBeTruthy()
     expect(screen.getByRole('button', { name: /이어서 기록 열기/ })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /이어서 기록 열기/ }))
+    expect(screen.getByText(/1:24 · 식탁/)).toBeTruthy()
+  })
+
+  it('시작 단계 저장은 진행 재개 버튼으로 잘못 노출되지 않는다', () => {
+    expect(saveState(createInitialState(), window.localStorage)).toBe(true)
+
+    render(<App />)
+
+    expect(screen.queryByRole('button', { name: /이어서 기록 열기/ })).toBeNull()
   })
 
   it('포커스한 선택 버튼의 Enter는 이전 선택을 먼저 제출하지 않는다', () => {
@@ -152,6 +164,18 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
 
     expect(screen.getByText(/1막 · 식기 아래의 이름/)).toBeTruthy()
     expect(choice.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('수정키와 IME 조합 중 숫자 입력은 게임 선택 단축키를 가로채지 않는다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+
+    const choice = screen.getByRole('button', { name: /1번 진실/ })
+    fireEvent.keyDown(window, { key: '1', ctrlKey: true })
+    fireEvent.keyDown(window, { key: '1', isComposing: true })
+
+    expect(choice.getAttribute('aria-pressed')).toBe('false')
   })
 
   it('주요 버튼의 이름과 포커스·대비 스타일 가드레일을 유지한다', () => {

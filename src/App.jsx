@@ -199,6 +199,7 @@ function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onTo
   useEffect(() => { stateRef.current = state }, [state])
   useEffect(() => {
     const onKeyDown = (event) => {
+      if (event.isComposing || event.key === 'Process' || event.altKey || event.ctrlKey || event.metaKey) return
       if (event.key === 'Escape') { setPanel(null); return }
       if (panel) return
       if (event.key.toLowerCase() === 'l') { setPanel('ledger'); return }
@@ -287,7 +288,7 @@ export default function App() {
   const [muted, setMuted] = useState(false)
   const audioRef = useRef(null)
   const noticeTimerRef = useRef(null)
-  const [hasSave, setHasSave] = useState(() => Boolean(initialSavedState))
+  const [hasSave, setHasSave] = useState(() => initialSavedState?.phase === 'playing')
 
   useEffect(() => {
     if (state.phase !== 'start' && saveState(state)) setHasSave(true)
@@ -312,7 +313,8 @@ export default function App() {
   const begin = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); if (saveState(next)) setHasSave(true) }
   const reset = () => {
     const cleared = clearSavedState()
-    setHasSave(cleared ? false : Boolean(loadState()))
+    const remainingSave = cleared ? null : loadState()
+    setHasSave(remainingSave?.phase === 'playing')
     setState(createInitialState())
     setScreen('start')
     setResultLedger(false)
@@ -330,7 +332,7 @@ export default function App() {
   }
   const toggleMute = () => setMuted((value) => !value)
   if (resultLedger) return <><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(false)} onJump={jumpToScene} muted={muted} onToggleMute={toggleMute} /><Ledger state={state} scene={null} onClose={() => setResultLedger(false)} /></>
-  if (screen === 'start') return <div className="app"><Start hasSave={hasSave} onStart={() => setScreen('tutorial')} onResume={() => { startAudio(); setScreen('game') }} muted={muted} onToggleMute={toggleMute} /></div>
+  if (screen === 'start') return <div className="app"><Start hasSave={hasSave} onStart={() => setScreen('tutorial')} onResume={() => { const saved = loadState(); if (saved?.phase !== 'playing') return; setState(saved); startAudio(); setScreen('game') }} muted={muted} onToggleMute={toggleMute} /></div>
   if (screen === 'tutorial') return <div className="app"><Tutorial onBegin={begin} onBack={() => setScreen('start')} /></div>
   if (screen === 'result' || state.phase === 'result') return <div className="app"><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(true)} onJump={jumpToScene} muted={muted} onToggleMute={toggleMute} /></div>
   return <div className="app"><Game state={state} setState={setState} onReset={reset} onSave={save} notice={notice} setNotice={setNotice} muted={muted} onToggleMute={toggleMute} onAudioStart={startAudio} /></div>
