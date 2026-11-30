@@ -14,6 +14,14 @@ test('headless 환경에서는 Web Audio 컨트롤러가 안전하게 no-op 한�
   assert.equal(audio.isMuted(), false)
 })
 
+test('오디오 업데이트가 null 또는 원시 입력을 받아도 게임을 중단시키지 않는다', () => {
+  const audio = createAudioController({})
+
+  assert.doesNotThrow(() => audio.update(null))
+  assert.doesNotThrow(() => audio.update('malformed'))
+  assert.equal(audio.isDisabled(), true)
+})
+
 test('오디오 API 접근자가 예외를 던져도 컨트롤러 생성이 중단되지 않는다', () => {
   const target = Object.create(null, {
     AudioContext: {

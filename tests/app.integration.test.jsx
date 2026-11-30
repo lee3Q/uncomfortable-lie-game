@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { readFileSync } from 'node:fs'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from '../src/App'
 import { SAVE_KEY } from '../src/game'
@@ -132,6 +132,29 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(contrastRatio('#f1eee8', '#101113')).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio('#c3c5ca', '#101113')).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio('#d0d0d0', '#1c1e23')).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('단서 보드의 연속 핀 입력은 첫 번째 핀을 잃지 않는다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+    clickButton(/1번 진실/)
+    clickButton(/다음 질문/)
+    clickButton(/1번 진실/)
+    clickButton(/다음 질문/)
+    clickButton(/단서 핀 꽂기/)
+
+    const correctTarget = screen.getAllByRole('article').find((article) => article.textContent.includes('SCENE 01'))
+    expect(correctTarget).toBeTruthy()
+
+    act(() => {
+      const button = within(correctTarget).getByRole('button', { name: '핀 꽂기' })
+      fireEvent.click(button)
+      fireEvent.click(button)
+    })
+
+    expect(screen.getByRole('status').textContent).toMatch(/정확한 모순/)
+    expect(screen.getByText('핀 완료')).toBeTruthy()
   })
 
   it('심리 축 미터를 보조기술이 0부터 100까지의 현재 값으로 읽을 수 있다', () => {

@@ -126,7 +126,7 @@ function lieTestimoniesFor(state) {
 }
 
 export function getCrossActCallback(state, scene = getScene(state)) {
-  const canonicalScene = isRecord(scene) && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
+  const canonicalScene = isRecord(scene) && typeof scene.id === 'string' && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
   if (!canonicalScene || canonicalScene.index !== state?.sceneIndex || canonicalScene.act < 4 || !isCanonicalHistory(state)) return null
   const lies = lieTestimoniesFor(state)
   if (lies.length === 0) return null
@@ -202,7 +202,7 @@ function addTelltale(choice, scene) {
 
 export function getScene(state) {
   if (!isRecord(state)) return null
-  const sceneById = Object.hasOwn(sceneMap, state.currentSceneId) ? sceneMap[state.currentSceneId] : null
+  const sceneById = typeof state.currentSceneId === 'string' && Object.hasOwn(sceneMap, state.currentSceneId) ? sceneMap[state.currentSceneId] : null
   if (sceneById?.index === state.sceneIndex) return sceneById
   if (Object.hasOwn(state, 'currentSceneId')) return null
   return Number.isInteger(state.sceneIndex) && state.sceneIndex >= 0 && state.sceneIndex < scenes.length ? scenes[state.sceneIndex] : null
@@ -213,10 +213,11 @@ export function applyChoice(state, choice, scene = getScene(state)) {
   if (!state.choices.every(isRecord) || !state.testimonies.every(isRecord) || !state.evidence.every(isRecord) || !state.pins.every(isRecord)) return state
   if (!isCanonicalHistory(state)) return state
   if (!isCanonicalPins(state)) return state
+  if (!hasCanonicalProgress(state)) return state
   if (!['suspicion', 'composure', 'trust', 'truthPressure'].every((field) => isFiniteNumber(state[field]) && state[field] >= 0 && state[field] <= 100)) return state
   if (!['correctPins', 'incorrectPins', 'selfContradictions', 'truthCount', 'lieCount', 'evadeCount', 'lateTruthCount'].every((field) => Number.isInteger(state[field]) && state[field] >= 0)) return state
   if (typeof choice !== 'string' || !Object.hasOwn(deltas, choice)) return state
-  const canonicalScene = isRecord(scene) && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
+  const canonicalScene = isRecord(scene) && typeof scene.id === 'string' && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
   if (!canonicalScene || canonicalScene.id !== state.currentSceneId || canonicalScene.index !== state.sceneIndex) return state
   const delta = deltas[choice]
   const previousChoice = canonicalScene.crossExamines ? state.choices.find((item) => item.sceneId === canonicalScene.crossExamines) : null
@@ -269,8 +270,10 @@ export function pinContradiction(state, clueId, testimonyId) {
   if (!state.evidence.every(isRecord) || !state.testimonies.every(isRecord) || !state.pins.every(isRecord)) return state
   if (!isCanonicalHistory(state)) return state
   if (!isCanonicalPins(state)) return state
+  if (!hasCanonicalProgress(state)) return state
   if (!['suspicion', 'truthPressure'].every((field) => isFiniteNumber(state[field]) && state[field] >= 0 && state[field] <= 100)) return state
   if (!['correctPins', 'incorrectPins'].every((field) => Number.isInteger(state[field]) && state[field] >= 0)) return state
+  if (typeof clueId !== 'string' || typeof testimonyId !== 'string') return state
   const clue = state.evidence.find((item) => item.id === clueId)
   const testimony = state.testimonies.find((item) => item.id === testimonyId)
   const canonicalClue = Object.hasOwn(clueMap, clueId) ? clueMap[clueId] : null
@@ -281,7 +284,7 @@ export function pinContradiction(state, clueId, testimonyId) {
   const correct = clue.targetTestimonyId === testimonyId
   return {
     ...state,
-    pins: [...state.pins, { clueId, testimonyId, correct }],
+    pins: [...state.pins, { clueId, testimonyId, correct, sceneIndex: state.sceneIndex }],
     correctPins: state.correctPins + (correct ? 1 : 0),
     incorrectPins: state.incorrectPins + (correct ? 0 : 1),
     suspicion: clamp(state.suspicion + (correct ? -2 : 3)),
@@ -372,6 +375,62 @@ function isFiniteNumber(value) {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
+function hasExactKeys(value, keys) {
+  return isRecord(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
+}
+
+function canonicalProgress(state) {
+  const progress = {
+    suspicion: 34,
+    composure: 68,
+    trust: 58,
+    truthPressure: 28,
+    correctPins: 0,
+    incorrectPins: 0,
+    selfContradictions: 0,
+    truthCount: 0,
+    lieCount: 0,
+    evadeCount: 0,
+    lateTruthCount: 0,
+  }
+
+  const applyPin = (pin) => {
+    const clue = clueMap[pin.clueId]
+    const correct = clue.targetTestimonyId === pin.testimonyId
+    progress.correctPins += correct ? 1 : 0
+    progress.incorrectPins += correct ? 0 : 1
+    progress.suspicion = clamp(progress.suspicion + (correct ? -2 : 3))
+    progress.truthPressure = clamp(progress.truthPressure + (correct ? -2 : 2))
+  }
+
+  for (let index = 0; index < state.sceneIndex; index += 1) {
+    const scene = scenes[index]
+    const choice = state.choices[index]
+    const delta = deltas[choice.choice]
+    const previousChoice = scene.crossExamines ? state.choices.find((item) => item.sceneId === scene.crossExamines) : null
+    const selfContradiction = Boolean(previousChoice && previousChoice.choice !== choice.choice)
+    progress.suspicion = clamp(progress.suspicion + delta.suspicion + (selfContradiction ? 9 : 0))
+    progress.composure = clamp(progress.composure + delta.composure - (selfContradiction ? 11 : 0))
+    progress.trust = clamp(progress.trust + delta.trust - (selfContradiction ? 8 : 0))
+    progress.truthPressure = clamp(progress.truthPressure + delta.truthPressure + (selfContradiction ? 9 : 0))
+    progress.selfContradictions += selfContradiction ? 1 : 0
+    progress.truthCount += choice.choice === 'truth' ? 1 : 0
+    progress.lieCount += choice.choice === 'lie' ? 1 : 0
+    progress.evadeCount += choice.choice === 'evade' ? 1 : 0
+    progress.lateTruthCount += choice.choice === 'truth' && scene.act >= 5 ? 1 : 0
+    for (const pin of state.pins) {
+      if (pin.sceneIndex === index + 1) applyPin(pin)
+    }
+  }
+
+  return progress
+}
+
+function hasCanonicalProgress(state) {
+  const expected = canonicalProgress(state)
+  return Object.keys(expected).every((field) => state[field] === expected[field])
+}
+
 function isCanonicalHistory(state) {
   if (!isRecord(state) || !Array.isArray(state.choices) || !Array.isArray(state.testimonies) || !Array.isArray(state.evidence)) return false
   if (state.choices.length !== state.sceneIndex || state.testimonies.length !== state.sceneIndex * 2 || state.evidence.length !== state.sceneIndex) return false
@@ -379,16 +438,18 @@ function isCanonicalHistory(state) {
   for (let index = 0; index < state.sceneIndex; index += 1) {
     const scene = scenes[index]
     const choice = state.choices[index]
-    if (!scene || !isRecord(choice) || choice.sceneId !== scene.id || choice.sceneIndex !== index || choice.act !== scene.act || !['truth', 'lie', 'evade'].includes(choice.choice) || typeof choice.selfContradiction !== 'boolean') return false
+    if (!scene || !hasExactKeys(choice, ['sceneId', 'sceneIndex', 'choice', 'act', 'selfContradiction']) || choice.sceneId !== scene.id || choice.sceneIndex !== index || choice.act !== scene.act || !['truth', 'lie', 'evade'].includes(choice.choice) || typeof choice.selfContradiction !== 'boolean') return false
 
     const npc = state.testimonies[index * 2]
     const player = state.testimonies[index * 2 + 1]
     const playerChoice = scene.choices.find((candidate) => candidate.id === choice.choice)
     const tell = addTelltale(choice.choice, scene)
-    if (!isRecord(npc) || npc.type !== 'npc' || npc.id !== scene.npcLineId || npc.sceneId !== scene.id || npc.sceneIndex !== index || npc.speaker !== scene.speaker || npc.line !== scene.npcLine) return false
-    if (!isRecord(player) || player.type !== 'player' || player.id !== `${scene.id}-player` || player.sceneId !== scene.id || player.sceneIndex !== index || player.speaker !== '나' || player.choice !== choice.choice || player.line !== playerChoice?.text || player.tell?.hesitation !== tell.hesitation || player.tell?.gaze !== tell.gaze || player.tell?.wording !== tell.wording || player.tell?.sceneId !== scene.id) return false
+    const previousChoice = scene.crossExamines ? state.choices.find((item) => item.sceneId === scene.crossExamines) : null
+    if (choice.selfContradiction !== Boolean(previousChoice && previousChoice.choice !== choice.choice)) return false
+    if (!hasExactKeys(npc, ['id', 'type', 'sceneId', 'sceneIndex', 'speaker', 'line']) || npc.type !== 'npc' || npc.id !== scene.npcLineId || npc.sceneId !== scene.id || npc.sceneIndex !== index || npc.speaker !== scene.speaker || npc.line !== scene.npcLine) return false
+    if (!hasExactKeys(player, ['id', 'type', 'sceneId', 'sceneIndex', 'speaker', 'line', 'choice', 'tell']) || player.type !== 'player' || player.id !== `${scene.id}-player` || player.sceneId !== scene.id || player.sceneIndex !== index || player.speaker !== '나' || player.choice !== choice.choice || player.line !== playerChoice?.text || !hasExactKeys(player.tell, ['hesitation', 'gaze', 'wording', 'sceneId']) || player.tell.hesitation !== tell.hesitation || player.tell.gaze !== tell.gaze || player.tell.wording !== tell.wording || player.tell.sceneId !== scene.id) return false
     const clue = state.evidence[index]
-    if (!isRecord(clue) || clue.id !== scene.clue.id || clue.label !== scene.clue.label || clue.body !== scene.clue.body || clue.targetTestimonyId !== scene.clue.targetTestimonyId || clue.accuracy !== scene.clue.accuracy) return false
+    if (!hasExactKeys(clue, ['id', 'label', 'body', 'targetTestimonyId', 'accuracy']) || clue.id !== scene.clue.id || clue.label !== scene.clue.label || clue.body !== scene.clue.body || clue.targetTestimonyId !== scene.clue.targetTestimonyId || clue.accuracy !== scene.clue.accuracy) return false
   }
   return true
 }
@@ -397,14 +458,14 @@ function isCanonicalPins(state) {
   if (!Array.isArray(state.pins) || state.correctPins + state.incorrectPins !== state.pins.length) return false
   const pinnedClueIds = new Set()
   return state.pins.every((pin) => {
-    if (!isRecord(pin) || Object.keys(pin).length !== 3 || typeof pin.clueId !== 'string' || typeof pin.testimonyId !== 'string' || typeof pin.correct !== 'boolean' || pinnedClueIds.has(pin.clueId)) return false
+    if (!hasExactKeys(pin, ['clueId', 'testimonyId', 'correct', 'sceneIndex']) || typeof pin.clueId !== 'string' || typeof pin.testimonyId !== 'string' || typeof pin.correct !== 'boolean' || !Number.isInteger(pin.sceneIndex) || pinnedClueIds.has(pin.clueId)) return false
     const clue = state.evidence.find((item) => item.id === pin.clueId)
     const canonicalClue = Object.hasOwn(clueMap, pin.clueId) ? clueMap[pin.clueId] : null
     const clueIndex = canonicalClue ? scenes.findIndex((scene) => scene.clue.id === pin.clueId) : -1
     const testimony = state.testimonies.find((item) => item.id === pin.testimonyId)
     const testimonyScene = isRecord(testimony) && Object.hasOwn(sceneMap, testimony.sceneId) ? sceneMap[testimony.sceneId] : null
     const canonicalTestimony = testimonyScene && testimony.type === 'npc' && testimony.id === testimonyScene.npcLineId && testimony.sceneIndex === testimonyScene.index && testimony.speaker === testimonyScene.speaker && testimony.line === testimonyScene.npcLine && testimonyScene.index < state.sceneIndex
-    const valid = Boolean(clue && canonicalClue && clueIndex >= 0 && clueIndex < state.sceneIndex && JSON.stringify(clue) === JSON.stringify(canonicalClue) && clue.accuracy === 'contradiction' && canonicalTestimony && pin.correct === (clue.targetTestimonyId === pin.testimonyId))
+    const valid = Boolean(clue && canonicalClue && clueIndex >= 0 && clueIndex < state.sceneIndex && pin.sceneIndex > clueIndex && pin.sceneIndex <= state.sceneIndex && JSON.stringify(clue) === JSON.stringify(canonicalClue) && clue.accuracy === 'contradiction' && canonicalTestimony && pin.correct === (clue.targetTestimonyId === pin.testimonyId))
     if (valid) pinnedClueIds.add(pin.clueId)
     return valid
   })
@@ -472,10 +533,11 @@ function isValidSavedState(parsed) {
   const evidenceIds = new Set(parsed.evidence.map((item) => item.id))
   const pinnedClueIds = new Set()
   const pinRecordsValid = parsed.pins.every((item) => {
-    if (!isRecord(item) || pinnedClueIds.has(item.clueId) || !evidenceIds.has(item.clueId) || !testimonyIds.has(item.testimonyId) || typeof item.correct !== 'boolean') return false
+    if (!hasExactKeys(item, ['clueId', 'testimonyId', 'correct', 'sceneIndex']) || pinnedClueIds.has(item.clueId) || !evidenceIds.has(item.clueId) || !testimonyIds.has(item.testimonyId) || typeof item.correct !== 'boolean' || !Number.isInteger(item.sceneIndex)) return false
     const clue = parsed.evidence.find((candidate) => candidate.id === item.clueId)
     const testimony = parsed.testimonies.find((candidate) => candidate.id === item.testimonyId)
-    const valid = clue.accuracy === 'contradiction' && testimony?.type === 'npc' && item.correct === (clue.targetTestimonyId === item.testimonyId)
+    const clueIndex = parsed.evidence.findIndex((candidate) => candidate.id === item.clueId)
+    const valid = clueIndex >= 0 && item.sceneIndex > clueIndex && item.sceneIndex <= parsed.sceneIndex && clue.accuracy === 'contradiction' && testimony?.type === 'npc' && item.correct === (clue.targetTestimonyId === item.testimonyId)
     if (valid) pinnedClueIds.add(item.clueId)
     return valid
   })
@@ -501,10 +563,20 @@ function readSavedState(storage, key) {
   try {
     const raw = storage.getItem(key)
     if (!raw) return null
-    const parsed = JSON.parse(raw)
+    const parsed = normalizeSavedState(JSON.parse(raw))
     return isValidSavedState(parsed) ? parsed : null
   } catch {
     return null
+  }
+}
+
+function normalizeSavedState(parsed) {
+  if (!isRecord(parsed) || !Array.isArray(parsed.pins)) return parsed
+  const legacyPins = parsed.pins.every((pin) => hasExactKeys(pin, ['clueId', 'testimonyId', 'correct']))
+  if (!legacyPins) return parsed
+  return {
+    ...parsed,
+    pins: parsed.pins.map((pin) => ({ ...pin, sceneIndex: parsed.sceneIndex })),
   }
 }
 

@@ -195,6 +195,21 @@ test('저장하고 불러온 상태는 핵심 기록과 현재 씬을 보존한�
   assert.equal(loaded.choices.length, 3)
 })
 
+test('이전 버전의 핀 저장 데이터는 현재 장면에서 생성된 기록으로 복원한다', () => {
+  const storage = memoryStorage()
+  const state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+  const pinned = pinContradiction(state, clue.id, target.id)
+  const legacy = { ...pinned, pins: pinned.pins.map(({ sceneIndex, ...pin }) => pin) }
+  storage.setItem(SAVE_KEY, JSON.stringify(legacy))
+
+  const loaded = loadState(storage)
+
+  assert.deepEqual(loaded.pins, pinned.pins)
+  assert.equal(loaded.sceneIndex, 2)
+})
+
 test('불완전하거나 손상된 저장 데이터는 새 게임으로 안전하게 대체된다', () => {
   const storage = memoryStorage()
   storage.setItem('uncomfortable-lie-game-save-v3', '{bad json')
@@ -304,6 +319,29 @@ test('대질 전환은 손상된 과거 선택 기록에서 예외를 던지지 
   assert.equal(applyChoice(forged, 'truth'), forged)
 })
 
+test('상태 전이는 추가 필드와 재계산되지 않은 진행 값을 가진 이력을 거부한다', () => {
+  const state = play(['truth', 'lie'])
+  const extraField = {
+    ...state,
+    choices: state.choices.map((item, index) => index === 0 ? { ...item, forged: true } : item),
+  }
+  const forgedMetric = { ...state, suspicion: state.suspicion + 1 }
+
+  assert.equal(applyChoice(extraField, 'truth'), extraField)
+  assert.equal(applyChoice(forgedMetric, 'truth'), forgedMetric)
+})
+
+test('상태 전이는 기록된 자기모순 플래그가 이력과 다르면 원본을 보존한다', () => {
+  const state = play([...Array(18).fill('truth'), 'lie'])
+  const forged = {
+    ...state,
+    choices: state.choices.map((item, index) => index === 18 ? { ...item, selfContradiction: false } : item),
+  }
+
+  assert.equal(state.choices[18].selfContradiction, true)
+  assert.equal(applyChoice(forged, 'truth'), forged)
+})
+
 test('모순 핀은 손상된 핀 배열과 비정상 심리 축을 그대로 전파하지 않는다', () => {
   const state = play(['truth', 'truth'])
   const clue = state.evidence[1]
@@ -328,13 +366,16 @@ test('상태 전이는 위조된 기존 핀과 핀 카운터 불일치를 전파
 
 test('외부 선택과 장면 인자는 현재 그래프 경계를 벗어나지 못한다', () => {
   const state = { ...createInitialState(), phase: 'playing' }
+  const hostileId = { toString() { throw new Error('coercion should not run') } }
 
   assert.equal(applyChoice(state, 'toString', scenes[0]), state)
   assert.equal(applyChoice(state, '__proto__', scenes[0]), state)
   assert.equal(applyChoice(state, 'truth', scenes[1]), state)
+  assert.equal(applyChoice(state, 'truth', { id: hostileId }), state)
   assert.equal(getScene({ currentSceneId: 'toString', sceneIndex: 0 }), null)
   assert.equal(getScene({ currentSceneId: scenes[1].id, sceneIndex: 0 }), null)
   assert.equal(getScene({ currentSceneId: '__proto__', sceneIndex: 99 }), null)
+  assert.equal(getScene({ currentSceneId: hostileId, sceneIndex: 0 }), null)
 })
 
 test('복원 불가능한 상태는 저장 성공으로 보고하지 않는다', () => {

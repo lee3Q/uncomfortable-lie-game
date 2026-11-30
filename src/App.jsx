@@ -192,8 +192,10 @@ function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onTo
   const [selectedClueId, setSelectedClueId] = useState(null)
   const [feedback, setFeedback] = useState(null)
   const nextButton = useRef(null)
+  const stateRef = useRef(state)
 
   useEffect(() => { setSelected(null); setFeedback(null) }, [scene?.id])
+  useEffect(() => { stateRef.current = state }, [state])
   useEffect(() => {
     const onKeyDown = (event) => {
       if (event.key === 'Escape') { setPanel(null); return }
@@ -221,8 +223,10 @@ function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onTo
     setNotice('')
   }
   const pin = (clueId, testimonyId) => {
-    const before = state
+    const before = stateRef.current
     const after = pinContradiction(before, clueId, testimonyId)
+    if (after === before) return
+    stateRef.current = after
     setState(after)
     const pin = after.pins.find((item) => item.clueId === clueId)
     setFeedback({ ok: pin?.correct, text: pin?.correct ? '정확한 모순이다. 진술의 시간축이 맞물렸다.' : '이 연결은 기록에 남았지만 모순으로 확인되지 않았다.' })

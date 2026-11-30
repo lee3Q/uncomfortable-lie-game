@@ -132,7 +132,8 @@ export function createAudioController(target = globalThis) {
         return false
       }
     },
-    update({ suspicion = 0, truthPressure = 0 } = {}) {
+    update(metrics = {}) {
+      const { suspicion = 0, truthPressure = 0 } = metrics ?? {}
       intensity = (clamp(suspicion) + clamp(truthPressure)) / 200
       if (disabled) return
       if (!context || !pulse || !pulseGain) return
