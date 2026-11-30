@@ -13,3 +13,67 @@ test('headless 환경에서는 Web Audio 컨트롤러가 안전하게 no-op 한�
   audio.stop()
   assert.equal(audio.isMuted(), false)
 })
+
+test('AudioContext의 비동기 resume·close 실패와 오실레이터 오류를 안전하게 흡수한다', async () => {
+  const timers = new Map()
+  let nextTimer = 0
+  const target = {
+    oscillatorCount: 0,
+    AudioContext: class FakeAudioContext {
+      currentTime = 0
+      destination = {}
+
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime() {},
+            exponentialRampToValueAtTime() {},
+            setTargetAtTime() {},
+          },
+          connect() {},
+        }
+      }
+
+      createOscillator() {
+        target.oscillatorCount += 1
+        if (target.oscillatorCount > 3) throw new Error('oscillator unavailable')
+        const oscillatorNumber = target.oscillatorCount
+        return {
+          type: 'sine',
+          frequency: { setValueAtTime() {}, setTargetAtTime() {} },
+          connect() {},
+          start() {},
+          stop() {
+            if (oscillatorNumber === 1) throw new Error('already stopped')
+          },
+        }
+      }
+
+      resume() {
+        return Promise.reject(new Error('gesture denied'))
+      }
+
+      close() {
+        return Promise.reject(new Error('close denied'))
+      }
+    },
+    setInterval(callback) {
+      const id = ++nextTimer
+      timers.set(id, callback)
+      return id
+    },
+    clearInterval(id) {
+      timers.delete(id)
+    },
+    matchMedia() {
+      return { matches: false }
+    },
+  }
+  const audio = createAudioController(target)
+
+  assert.equal(audio.start(), true)
+  for (const callback of timers.values()) callback()
+  audio.stop()
+  await Promise.resolve()
+  assert.equal(audio.isDisabled(), false)
+})

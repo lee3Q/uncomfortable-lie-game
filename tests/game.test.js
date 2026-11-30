@@ -152,6 +152,16 @@ test('4막 콜백은 1막부터 3막까지의 거짓말 문장을 그대로 인�
   assert.deepEqual(callback.choices.map((choice) => choice.id), ['truth', 'lie', 'evade'])
 })
 
+test('대질 콜백은 위조된 과거 진술을 기록으로 사용하지 않는다', () => {
+  const state = play(['lie', ...Array(17).fill('truth')])
+  const forged = {
+    ...state,
+    testimonies: state.testimonies.map((item) => item.type === 'player' && item.choice === 'lie' ? { ...item, line: '위조된 기록' } : item),
+  }
+
+  assert.equal(getCrossActCallback(forged, getScene(forged)), null)
+})
+
 test('해부 데이터는 막별 거짓말, 핀 결과, 다시 보기 지점을 보존한다', () => {
   const state = play(['lie', 'truth', 'evade', 'lie'])
   const autopsy = getAutopsy(state)
@@ -226,6 +236,25 @@ test('모순 핀은 현재 진행 중인 정본 단서만 변경한다', () => {
 
   const completed = play(Array(36).fill('truth'))
   assert.equal(pinContradiction(completed, clue.id, target.id), completed)
+})
+
+test('모순 핀은 정본 질문으로 위장한 testimony를 받아들이지 않는다', () => {
+  const state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+  const forged = {
+    ...state,
+    testimonies: state.testimonies.map((item) => item.id === target.id ? { ...item, line: '위조된 질문' } : item),
+  }
+
+  assert.equal(pinContradiction(forged, clue.id, target.id), forged)
+})
+
+test('상태 전이는 진행 배열과 심리 축이 위조되면 원본을 그대로 돌려준다', () => {
+  const state = { ...createInitialState(), phase: 'playing' }
+  const forged = { ...state, suspicion: Number.NaN, choices: [{ sceneId: 'forged' }] }
+
+  assert.equal(applyChoice(forged, 'truth'), forged)
 })
 
 test('외부 선택과 장면 인자는 현재 그래프 경계를 벗어나지 못한다', () => {

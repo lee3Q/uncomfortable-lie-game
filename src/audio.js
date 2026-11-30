@@ -45,8 +45,13 @@ export function createAudioController(target = globalThis) {
 
   const clearTimer = () => {
     if (heartbeatTimer !== null) {
-      target.clearInterval?.(heartbeatTimer)
-      heartbeatTimer = null
+      try {
+        target.clearInterval?.(heartbeatTimer)
+      } catch {
+        return
+      } finally {
+        heartbeatTimer = null
+      }
     }
   }
 
@@ -58,9 +63,19 @@ export function createAudioController(target = globalThis) {
   const startHeartbeat = () => {
     clearTimer()
     if (disabled || muted || !context || !master) return
-    createHeartbeat(context, master, intensity)
-    const interval = Math.max(560, 1160 - intensity * 480)
-    heartbeatTimer = target.setInterval?.(() => createHeartbeat(context, master, intensity), interval) ?? null
+    try {
+      createHeartbeat(context, master, intensity)
+      const interval = Math.max(560, 1160 - intensity * 480)
+      heartbeatTimer = target.setInterval?.(() => {
+        try {
+          createHeartbeat(context, master, intensity)
+        } catch {
+          clearTimer()
+        }
+      }, interval) ?? null
+    } catch {
+      clearTimer()
+    }
   }
 
   const ensureGraph = () => {
@@ -89,7 +104,8 @@ export function createAudioController(target = globalThis) {
       ensureGraph()
       if (!context || !master || !pulse || !pulseGain) return false
       try {
-        context.resume?.()
+        const resumed = context.resume?.()
+        if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {})
         setMasterGain()
         startHeartbeat()
         return true
@@ -111,9 +127,13 @@ export function createAudioController(target = globalThis) {
     },
     setMuted(nextMuted) {
       muted = Boolean(nextMuted)
-      setMasterGain()
-      if (muted) clearTimer()
-      else if (context) startHeartbeat()
+      try {
+        setMasterGain()
+        if (muted) clearTimer()
+        else if (context) startHeartbeat()
+      } catch {
+        clearTimer()
+      }
     },
     isMuted() {
       return muted
@@ -122,9 +142,14 @@ export function createAudioController(target = globalThis) {
       clearTimer()
       try {
         pulse?.stop()
-        context?.close?.()
       } catch {
-        return
+        // Some browsers throw when a node has already stopped.
+      }
+      try {
+        const closed = context?.close?.()
+        if (closed && typeof closed.catch === 'function') closed.catch(() => {})
+      } catch {
+        // Closing an interrupted context can fail synchronously.
       } finally {
         context = null
         master = null

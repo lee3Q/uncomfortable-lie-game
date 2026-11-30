@@ -117,7 +117,12 @@ const clueMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntr
 
 function lieTestimoniesFor(state) {
   if (!isRecord(state) || !Array.isArray(state.testimonies)) return []
-  return state.testimonies.filter((item) => item.type === 'player' && item.choice === 'lie' && item.sceneIndex < 18)
+  return state.testimonies.filter((item) => {
+    if (!isRecord(item) || item.type !== 'player' || item.choice !== 'lie' || !Number.isInteger(item.sceneIndex) || item.sceneIndex < 0 || item.sceneIndex >= 18) return false
+    const scene = scenes[item.sceneIndex]
+    const playerChoice = scene?.choices.find((choice) => choice.id === item.choice)
+    return Boolean(scene && playerChoice && item.id === `${scene.id}-player` && item.sceneId === scene.id && item.speaker === '나' && item.line === playerChoice.text)
+  })
 }
 
 export function getCrossActCallback(state, scene = getScene(state)) {
@@ -203,7 +208,8 @@ export function getScene(state) {
 }
 
 export function applyChoice(state, choice, scene = getScene(state)) {
-  if (!isRecord(state) || state.phase !== 'playing' || !Array.isArray(state.choices) || !Array.isArray(state.testimonies) || !Array.isArray(state.evidence)) return state
+  if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex >= scenes.length || !Array.isArray(state.choices) || state.choices.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex) return state
+  if (!['suspicion', 'composure', 'trust', 'truthPressure'].every((field) => isFiniteNumber(state[field]) && state[field] >= 0 && state[field] <= 100)) return state
   if (typeof choice !== 'string' || !Object.hasOwn(deltas, choice)) return state
   const canonicalScene = isRecord(scene) && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
   if (!canonicalScene || canonicalScene.id !== state.currentSceneId || canonicalScene.index !== state.sceneIndex) return state
@@ -254,12 +260,14 @@ export function applyChoice(state, choice, scene = getScene(state)) {
 }
 
 export function pinContradiction(state, clueId, testimonyId) {
-  if (!isRecord(state) || state.phase !== 'playing' || !Array.isArray(state.evidence) || !Array.isArray(state.testimonies) || !Array.isArray(state.pins)) return state
+  if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex > scenes.length || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.pins)) return state
   const clue = state.evidence.find((item) => item.id === clueId)
   const testimony = state.testimonies.find((item) => item.id === testimonyId)
   const canonicalClue = Object.hasOwn(clueMap, clueId) ? clueMap[clueId] : null
   const clueIndex = canonicalClue ? scenes.findIndex((scene) => scene.clue.id === clueId) : -1
-  if (!clue || !canonicalClue || clueIndex < 0 || clueIndex >= state.sceneIndex || JSON.stringify(clue) !== JSON.stringify(canonicalClue) || !clue.targetTestimonyId || testimony?.type !== 'npc' || state.pins.some((pin) => pin.clueId === clueId)) return state
+  const testimonyScene = isRecord(testimony) && Object.hasOwn(sceneMap, testimony.sceneId) ? sceneMap[testimony.sceneId] : null
+  const canonicalTestimony = testimonyScene && testimony.id === testimonyScene.npcLineId && testimony.speaker === testimonyScene.speaker && testimony.line === testimonyScene.npcLine && testimonyScene.index < state.sceneIndex
+  if (!clue || !canonicalClue || clueIndex < 0 || clueIndex >= state.sceneIndex || JSON.stringify(clue) !== JSON.stringify(canonicalClue) || !clue.targetTestimonyId || !canonicalTestimony || state.pins.some((pin) => pin.clueId === clueId)) return state
   const correct = clue.targetTestimonyId === testimonyId
   return {
     ...state,
