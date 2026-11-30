@@ -92,3 +92,34 @@ test('AudioContext의 비동기 resume·close 실패와 오실레이터 오류�
   await Promise.resolve()
   assert.equal(audio.isDisabled(), false)
 })
+
+test('오디오 그래프 생성이 중간에 실패하면 부분적으로 만든 컨텍스트를 닫는다', async () => {
+  let closeCount = 0
+  const target = {
+    AudioContext: class FailingAudioContext {
+      currentTime = 0
+      destination = {}
+      createGain() {
+        return { gain: { setTargetAtTime() {} }, connect() {} }
+      }
+      createOscillator() {
+        return { connect() {}, start() { throw new Error('start failed') } }
+      }
+      close() {
+        closeCount += 1
+        return Promise.resolve()
+      }
+    },
+    matchMedia() {
+      return { matches: false }
+    },
+  }
+
+  const audio = createAudioController(target)
+
+  assert.equal(audio.start(), false)
+  assert.equal(closeCount, 1)
+  audio.stop()
+  await Promise.resolve()
+  assert.equal(closeCount, 1)
+})

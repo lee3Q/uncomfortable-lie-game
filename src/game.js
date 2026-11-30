@@ -126,10 +126,11 @@ function lieTestimoniesFor(state) {
 }
 
 export function getCrossActCallback(state, scene = getScene(state)) {
-  if (!scene || scene.act < 4 || !isCanonicalHistory(state)) return null
+  const canonicalScene = isRecord(scene) && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
+  if (!canonicalScene || canonicalScene.index !== state?.sceneIndex || canonicalScene.act < 4 || !isCanonicalHistory(state)) return null
   const lies = lieTestimoniesFor(state)
   if (lies.length === 0) return null
-  const source = lies[(scene.index - 18) % lies.length]
+  const source = lies[(canonicalScene.index - 18) % lies.length]
   const sourceScene = sceneMap[source.sceneId]
   if (!sourceScene) return null
   return {
@@ -138,7 +139,7 @@ export function getCrossActCallback(state, scene = getScene(state)) {
     sourceSpeaker: sourceScene.speaker,
     quote: source.line,
     discrepancy: sourceScene.clue.body,
-    prompt: `${scene.speaker}가 네 기록을 펼친다. “${source.line}”라고 했지. 그런데 ${sourceScene.place}의 기록은 서로 다른 순서를 말하고 있어.`,
+    prompt: `${canonicalScene.speaker}가 네 기록을 펼친다. “${source.line}”라고 했지. 그런데 ${sourceScene.place}의 기록은 서로 다른 순서를 말하고 있어.`,
     choices: [
       { id: 'truth', label: '기록을 인정한다', text: `“${source.line}”을 유지하고, 확인할 수 있는 부분부터 설명한다.` },
       { id: 'lie', label: '세부를 다시 바꾼다', text: '기억의 빈틈을 새 문장으로 덮어 둔다.' },
@@ -211,6 +212,7 @@ export function applyChoice(state, choice, scene = getScene(state)) {
   if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex >= scenes.length || !Array.isArray(state.choices) || state.choices.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex || !Array.isArray(state.pins)) return state
   if (!state.choices.every(isRecord) || !state.testimonies.every(isRecord) || !state.evidence.every(isRecord) || !state.pins.every(isRecord)) return state
   if (!isCanonicalHistory(state)) return state
+  if (!isCanonicalPins(state)) return state
   if (!['suspicion', 'composure', 'trust', 'truthPressure'].every((field) => isFiniteNumber(state[field]) && state[field] >= 0 && state[field] <= 100)) return state
   if (!['correctPins', 'incorrectPins', 'selfContradictions', 'truthCount', 'lieCount', 'evadeCount', 'lateTruthCount'].every((field) => Number.isInteger(state[field]) && state[field] >= 0)) return state
   if (typeof choice !== 'string' || !Object.hasOwn(deltas, choice)) return state
@@ -266,6 +268,7 @@ export function pinContradiction(state, clueId, testimonyId) {
   if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex > scenes.length || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.pins)) return state
   if (!state.evidence.every(isRecord) || !state.testimonies.every(isRecord) || !state.pins.every(isRecord)) return state
   if (!isCanonicalHistory(state)) return state
+  if (!isCanonicalPins(state)) return state
   if (!['suspicion', 'truthPressure'].every((field) => isFiniteNumber(state[field]) && state[field] >= 0 && state[field] <= 100)) return state
   if (!['correctPins', 'incorrectPins'].every((field) => Number.isInteger(state[field]) && state[field] >= 0)) return state
   const clue = state.evidence.find((item) => item.id === clueId)
@@ -388,6 +391,23 @@ function isCanonicalHistory(state) {
     if (!isRecord(clue) || clue.id !== scene.clue.id || clue.label !== scene.clue.label || clue.body !== scene.clue.body || clue.targetTestimonyId !== scene.clue.targetTestimonyId || clue.accuracy !== scene.clue.accuracy) return false
   }
   return true
+}
+
+function isCanonicalPins(state) {
+  if (!Array.isArray(state.pins) || state.correctPins + state.incorrectPins !== state.pins.length) return false
+  const pinnedClueIds = new Set()
+  return state.pins.every((pin) => {
+    if (!isRecord(pin) || Object.keys(pin).length !== 3 || typeof pin.clueId !== 'string' || typeof pin.testimonyId !== 'string' || typeof pin.correct !== 'boolean' || pinnedClueIds.has(pin.clueId)) return false
+    const clue = state.evidence.find((item) => item.id === pin.clueId)
+    const canonicalClue = Object.hasOwn(clueMap, pin.clueId) ? clueMap[pin.clueId] : null
+    const clueIndex = canonicalClue ? scenes.findIndex((scene) => scene.clue.id === pin.clueId) : -1
+    const testimony = state.testimonies.find((item) => item.id === pin.testimonyId)
+    const testimonyScene = isRecord(testimony) && Object.hasOwn(sceneMap, testimony.sceneId) ? sceneMap[testimony.sceneId] : null
+    const canonicalTestimony = testimonyScene && testimony.type === 'npc' && testimony.id === testimonyScene.npcLineId && testimony.sceneIndex === testimonyScene.index && testimony.speaker === testimonyScene.speaker && testimony.line === testimonyScene.npcLine && testimonyScene.index < state.sceneIndex
+    const valid = Boolean(clue && canonicalClue && clueIndex >= 0 && clueIndex < state.sceneIndex && JSON.stringify(clue) === JSON.stringify(canonicalClue) && clue.accuracy === 'contradiction' && canonicalTestimony && pin.correct === (clue.targetTestimonyId === pin.testimonyId))
+    if (valid) pinnedClueIds.add(pin.clueId)
+    return valid
+  })
 }
 
 function isValidSavedState(parsed) {

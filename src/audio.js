@@ -16,6 +16,15 @@ function audioContextConstructor(target) {
   }
 }
 
+function closeContext(context) {
+  try {
+    const closed = context?.close?.()
+    if (closed && typeof closed.catch === 'function') closed.catch(() => {})
+  } catch {
+    return
+  }
+}
+
 function createHeartbeat(context, output, intensity) {
   const now = context.currentTime
   const beat = (offset, duration, frequency, volume) => {
@@ -84,17 +93,23 @@ export function createAudioController(target = globalThis) {
 
   const ensureGraph = () => {
     if (disabled || context) return
+    let candidateContext = null
     try {
-      context = new Context()
-      master = context.createGain()
-      pulse = context.createOscillator()
-      pulseGain = context.createGain()
-      pulse.type = 'sine'
-      pulse.connect(pulseGain)
-      pulseGain.connect(master)
-      master.connect(context.destination)
+      candidateContext = new Context()
+      const candidateMaster = candidateContext.createGain()
+      const candidatePulse = candidateContext.createOscillator()
+      const candidatePulseGain = candidateContext.createGain()
+      candidatePulse.type = 'sine'
+      candidatePulse.connect(candidatePulseGain)
+      candidatePulseGain.connect(candidateMaster)
+      candidateMaster.connect(candidateContext.destination)
+      context = candidateContext
+      master = candidateMaster
+      pulse = candidatePulse
+      pulseGain = candidatePulseGain
       pulse.start()
     } catch {
+      closeContext(candidateContext)
       context = null
       master = null
       pulse = null
@@ -150,8 +165,7 @@ export function createAudioController(target = globalThis) {
         // Some browsers throw when a node has already stopped.
       }
       try {
-        const closed = context?.close?.()
-        if (closed && typeof closed.catch === 'function') closed.catch(() => {})
+        closeContext(context)
       } catch {
         // Closing an interrupted context can fail synchronously.
       } finally {

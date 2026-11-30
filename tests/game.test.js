@@ -152,6 +152,18 @@ test('4막 콜백은 1막부터 3막까지의 거짓말 문장을 그대로 인�
   assert.deepEqual(callback.choices.map((choice) => choice.id), ['truth', 'lie', 'evade'])
 })
 
+test('4막 콜백은 현재 정본 장면으로 정규화하고 위조 장면의 화자와 순서를 무시한다', () => {
+  const state = play(['lie', ...Array(17).fill('truth')])
+  const scene = getScene(state)
+  const forgedScene = { ...scene, speaker: '위조된 화자', index: 999, prompt: '위조된 질문' }
+
+  const callback = getCrossActCallback(state, forgedScene)
+
+  assert.equal(callback.prompt.includes('위조된 화자'), false)
+  assert.equal(callback.prompt.includes(scene.speaker), true)
+  assert.equal(callback.sourceSceneIndex, 0)
+})
+
 test('대질 콜백은 위조된 과거 진술을 기록으로 사용하지 않는다', () => {
   const state = play(['lie', ...Array(17).fill('truth')])
   const forged = {
@@ -301,6 +313,17 @@ test('모순 핀은 손상된 핀 배열과 비정상 심리 축을 그대로 �
   assert.equal(pinContradiction(malformedPins, clue.id, target.id), malformedPins)
   const malformedAxis = { ...state, suspicion: Number.NaN }
   assert.equal(pinContradiction(malformedAxis, clue.id, target.id), malformedAxis)
+})
+
+test('상태 전이는 위조된 기존 핀과 핀 카운터 불일치를 전파하지 않는다', () => {
+  const state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+  const pinned = pinContradiction(state, clue.id, target.id)
+  const forgedPin = { ...pinned, pins: [...pinned.pins, { clueId: 'forged-clue', testimonyId: target.id, correct: true }], correctPins: pinned.correctPins + 1 }
+
+  assert.equal(applyChoice(forgedPin, 'truth'), forgedPin)
+  assert.equal(pinContradiction(forgedPin, clue.id, target.id), forgedPin)
 })
 
 test('외부 선택과 장면 인자는 현재 그래프 경계를 벗어나지 못한다', () => {
