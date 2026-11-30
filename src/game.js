@@ -298,7 +298,7 @@ export function pinContradiction(state, clueId, testimonyId) {
   const clueIndex = canonicalClue ? scenes.findIndex((scene) => scene.clue.id === clueId) : -1
   const testimonyScene = isRecord(testimony) && Object.hasOwn(sceneMap, testimony.sceneId) ? sceneMap[testimony.sceneId] : null
   const canonicalTestimony = testimonyScene && testimony.type === 'npc' && testimony.id === testimonyScene.npcLineId && testimony.sceneIndex === testimonyScene.index && testimony.speaker === testimonyScene.speaker && testimony.line === testimonyScene.npcLine && testimonyScene.index < state.sceneIndex
-  if (!clue || !canonicalClue || clueIndex < 0 || clueIndex >= state.sceneIndex || JSON.stringify(clue) !== JSON.stringify(canonicalClue) || !clue.targetTestimonyId || !canonicalTestimony || state.pins.some((pin) => pin.clueId === clueId)) return state
+  if (!clue || !canonicalClue || clueIndex < 0 || clueIndex >= state.sceneIndex || !sameClue(clue, canonicalClue) || !clue.targetTestimonyId || !canonicalTestimony || state.pins.some((pin) => pin.clueId === clueId)) return state
   const correct = clue.targetTestimonyId === testimonyId
   return {
     ...state,
@@ -411,6 +411,60 @@ function hasExactKeys(value, keys) {
   return isRecord(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key))
 }
 
+function sameClue(value, expected) {
+  return hasExactKeys(value, ['id', 'label', 'body', 'targetTestimonyId', 'accuracy'])
+    && value.id === expected.id
+    && value.label === expected.label
+    && value.body === expected.body
+    && value.targetTestimonyId === expected.targetTestimonyId
+    && value.accuracy === expected.accuracy
+}
+
+function sameTell(value, expected) {
+  return hasExactKeys(value, ['hesitation', 'gaze', 'wording', 'sceneId'])
+    && value.hesitation === expected.hesitation
+    && value.gaze === expected.gaze
+    && value.wording === expected.wording
+    && value.sceneId === expected.sceneId
+}
+
+function sameChoice(value, expected) {
+  return hasExactKeys(value, ['sceneId', 'sceneIndex', 'choice', 'act', 'selfContradiction'])
+    && value.sceneId === expected.sceneId
+    && value.sceneIndex === expected.sceneIndex
+    && value.choice === expected.choice
+    && value.act === expected.act
+    && value.selfContradiction === expected.selfContradiction
+}
+
+function sameTestimony(value, expected) {
+  return value.type === 'player'
+    ? hasExactKeys(value, ['id', 'type', 'sceneId', 'sceneIndex', 'speaker', 'line', 'choice', 'tell'])
+      && value.id === expected.id
+      && value.type === expected.type
+      && value.sceneId === expected.sceneId
+      && value.sceneIndex === expected.sceneIndex
+      && value.speaker === expected.speaker
+      && value.line === expected.line
+      && value.choice === expected.choice
+      && sameTell(value.tell, expected.tell)
+    : hasExactKeys(value, ['id', 'type', 'sceneId', 'sceneIndex', 'speaker', 'line'])
+      && value.id === expected.id
+      && value.type === expected.type
+      && value.sceneId === expected.sceneId
+      && value.sceneIndex === expected.sceneIndex
+      && value.speaker === expected.speaker
+      && value.line === expected.line
+}
+
+function samePin(value, expected) {
+  return hasExactKeys(value, ['clueId', 'testimonyId', 'correct', 'sceneIndex'])
+    && value.clueId === expected.clueId
+    && value.testimonyId === expected.testimonyId
+    && value.correct === expected.correct
+    && value.sceneIndex === expected.sceneIndex
+}
+
 function canonicalProgress(state) {
   const progress = {
     suspicion: 34,
@@ -497,7 +551,7 @@ function isCanonicalPins(state) {
     const testimony = state.testimonies.find((item) => item.id === pin.testimonyId)
     const testimonyScene = isRecord(testimony) && Object.hasOwn(sceneMap, testimony.sceneId) ? sceneMap[testimony.sceneId] : null
     const canonicalTestimony = testimonyScene && testimony.type === 'npc' && testimony.id === testimonyScene.npcLineId && testimony.sceneIndex === testimonyScene.index && testimony.speaker === testimonyScene.speaker && testimony.line === testimonyScene.npcLine && testimonyScene.index < state.sceneIndex
-    const valid = Boolean(clue && canonicalClue && clueIndex >= 0 && clueIndex < state.sceneIndex && pin.sceneIndex > clueIndex && pin.sceneIndex <= state.sceneIndex && JSON.stringify(clue) === JSON.stringify(canonicalClue) && clue.accuracy === 'contradiction' && canonicalTestimony && pin.correct === (clue.targetTestimonyId === pin.testimonyId))
+    const valid = Boolean(clue && canonicalClue && clueIndex >= 0 && clueIndex < state.sceneIndex && pin.sceneIndex > clueIndex && pin.sceneIndex <= state.sceneIndex && sameClue(clue, canonicalClue) && clue.accuracy === 'contradiction' && canonicalTestimony && pin.correct === (clue.targetTestimonyId === pin.testimonyId))
     if (valid) pinnedClueIds.add(pin.clueId)
     return valid
   })
@@ -532,7 +586,7 @@ function isValidSavedState(parsed) {
 
   const choiceRecordsValid = parsed.choices.every((item, index) => {
     const scene = scenes[index]
-    return isRecord(item) && scene && item.sceneId === scene.id && item.sceneIndex === scene.index && item.act === scene.act && ['truth', 'lie', 'evade'].includes(item.choice) && typeof item.selfContradiction === 'boolean'
+    return hasExactKeys(item, ['sceneId', 'sceneIndex', 'choice', 'act', 'selfContradiction']) && scene && item.sceneId === scene.id && item.sceneIndex === scene.index && item.act === scene.act && ['truth', 'lie', 'evade'].includes(item.choice) && typeof item.selfContradiction === 'boolean'
   })
   if (!choiceRecordsValid) return false
 
@@ -544,12 +598,12 @@ function isValidSavedState(parsed) {
     const expected = parsed.testimonies[testimonyIndex]
     if (expected !== item || item.sceneId !== scene.id || item.sceneIndex !== scene.index || typeof item.speaker !== 'string' || typeof item.line !== 'string') return false
     if (item.type === 'npc') {
-      if (item.id !== scene.npcLineId || item.speaker !== scene.speaker || item.line !== scene.npcLine) return false
+      if (!hasExactKeys(item, ['id', 'type', 'sceneId', 'sceneIndex', 'speaker', 'line']) || item.id !== scene.npcLineId || item.speaker !== scene.speaker || item.line !== scene.npcLine) return false
     } else {
       const choice = parsed.choices[scene.index]?.choice
       const playerChoice = choiceDefinitionFor(parsed, scene, choice)
       const expectedTell = playerChoice ? addTelltale(choice, scene) : null
-      if (item.id !== `${scene.id}-player` || item.speaker !== '나' || !playerChoice || item.choice !== choice || item.line !== playerChoice.text || JSON.stringify(item.tell) !== JSON.stringify(expectedTell)) return false
+      if (!hasExactKeys(item, ['id', 'type', 'sceneId', 'sceneIndex', 'speaker', 'line', 'choice', 'tell']) || item.id !== `${scene.id}-player` || item.speaker !== '나' || !playerChoice || item.choice !== choice || item.line !== playerChoice.text || !sameTell(item.tell, expectedTell)) return false
     }
     testimonyIds.add(item.id)
     return true
@@ -558,7 +612,7 @@ function isValidSavedState(parsed) {
 
   const evidenceRecordsValid = parsed.evidence.every((item, index) => {
     const scene = scenes[index]
-    return isRecord(item) && scene && JSON.stringify(item) === JSON.stringify(scene.clue)
+    return isRecord(item) && scene && sameClue(item, scene.clue)
   })
   if (!evidenceRecordsValid) return false
 
@@ -593,10 +647,10 @@ function isValidSavedState(parsed) {
     'correctPins', 'incorrectPins', 'selfContradictions', 'truthCount', 'lieCount', 'evadeCount', 'lateTruthCount',
   ]
   if (derivedFields.some((field) => parsed[field] !== expected[field])) return false
-  return JSON.stringify(parsed.choices) === JSON.stringify(expected.choices)
-    && JSON.stringify(parsed.testimonies) === JSON.stringify(expected.testimonies)
-    && JSON.stringify(parsed.evidence) === JSON.stringify(expected.evidence)
-    && JSON.stringify(parsed.pins) === JSON.stringify(expected.pins)
+  return parsed.choices.every((item, index) => sameChoice(item, expected.choices[index]))
+    && parsed.testimonies.every((item, index) => sameTestimony(item, expected.testimonies[index]))
+    && parsed.evidence.every((item, index) => sameClue(item, expected.evidence[index]))
+    && parsed.pins.every((item, index) => samePin(item, expected.pins[index]))
 }
 
 function readSavedState(storage, key) {

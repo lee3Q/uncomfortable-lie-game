@@ -488,6 +488,62 @@ test('해부 투영은 모양만 맞춘 위조 기록을 결과 지도에 노출
   assert.equal(autopsy.lieNodes.length, 0)
 })
 
+test('순환 참조가 섞인 선택·진술·단서 입력도 해부와 저장 경계를 넘지 못한다', () => {
+  const state = play(['truth', 'truth'])
+  const cases = [
+    ['choice', (candidate) => {
+      candidate.choices[0].extra = candidate.choices[0]
+    }],
+    ['tell', (candidate) => {
+      const tell = candidate.testimonies[1].tell
+      tell.extra = tell
+    }],
+    ['clue', (candidate) => {
+      candidate.evidence[1].extra = candidate.evidence[1]
+    }],
+  ]
+
+  for (const [kind, corrupt] of cases) {
+    const candidate = structuredClone(state)
+    corrupt(candidate)
+    assert.doesNotThrow(() => getAutopsy(candidate), kind)
+    assert.equal(getAutopsy(candidate).choiceTotal, 0, kind)
+    assert.doesNotThrow(() => saveState(candidate, memoryStorage()), kind)
+    assert.equal(saveState(candidate, memoryStorage()), false, kind)
+  }
+})
+
+test('고정된 무작위 선택과 핀 경로는 모든 재생 지점의 상태 불변식을 지킨다', () => {
+  let seed = 0x1badb002
+  const random = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 0x100000000
+  }
+  const replayTargets = [0, 1, 5, 6, 17, 18, 35]
+
+  for (let run = 0; run < 24; run += 1) {
+    let state = { ...createInitialState(), phase: 'playing' }
+    for (let index = 0; index < scenes.length; index += 1) {
+      state = applyChoice(state, ['truth', 'lie', 'evade'][Math.floor(random() * 3)])
+      const clue = state.evidence.at(-1)
+      if (state.phase === 'playing' && clue?.targetTestimonyId && random() < 0.65) {
+        const npcLines = state.testimonies.filter((item) => item.type === 'npc')
+        const testimonyId = random() < 0.7
+          ? clue.targetTestimonyId
+          : npcLines[Math.floor(random() * npcLines.length)].id
+        state = pinContradiction(state, clue.id, testimonyId)
+      }
+    }
+
+    assert.equal(saveState(state, memoryStorage()), true)
+    for (const target of replayTargets) {
+      const replayed = replayToScene(state, target)
+      assert.ok(replayed, `run ${run} scene ${target}`)
+      assert.equal(saveState(replayed, memoryStorage()), true, `run ${run} scene ${target}`)
+    }
+  }
+})
+
 test('복원 불가능한 상태는 저장 성공으로 보고하지 않는다', () => {
   const storage = memoryStorage()
   const state = { ...createInitialState(), phase: 'playing' }
