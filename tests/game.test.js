@@ -185,6 +185,15 @@ test('4막 콜백은 현재 정본 장면으로 정규화하고 위조 장면의
   assert.equal(callback.sourceSceneIndex, 0)
 })
 
+test('4막 콜백은 지정된 과거 장면에 거짓말이 있으면 그 기록을 우선 인용한다', () => {
+  const state = play(Array.from({ length: 18 }, (_, index) => index === 8 ? 'lie' : 'truth'))
+  const callback = getCrossActCallback(state, getScene(state))
+
+  assert.equal(getScene(state).crossExamines, 'act-2-scene-3')
+  assert.equal(callback.sourceSceneIndex, 8)
+  assert.equal(callback.quote, state.testimonies[17].line)
+})
+
 test('대질 콜백은 현재 장면 ID나 진행 단계가 위조되면 노출되지 않는다', () => {
   const state = play(['lie', ...Array(17).fill('truth')])
   const scene = getScene(state)

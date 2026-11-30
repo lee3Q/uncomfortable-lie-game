@@ -61,7 +61,10 @@ function callbackSourceFor(state, canonicalScene) {
   if (!canonicalScene || canonicalScene.act < 4 || !Array.isArray(state?.testimonies)) return null
   const lies = lieTestimoniesFor(state, canonicalScene.index * 2)
   if (lies.length === 0) return null
-  const source = lies[(canonicalScene.index - 18) % lies.length]
+  const linkedSource = canonicalScene.crossExamines
+    ? lies.find((item) => item.sceneId === canonicalScene.crossExamines)
+    : null
+  const source = linkedSource || lies[(canonicalScene.index - 18) % lies.length]
   const sourceScene = sceneMap[source.sceneId]
   return sourceScene ? { source, sourceScene } : null
 }

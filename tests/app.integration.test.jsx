@@ -86,9 +86,9 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(screen.getByText(/CASE CLOSED · LIE AUTOPSY/)).toBeTruthy()
     expect(screen.getByText('거짓말 해부')).toBeTruthy()
     expect(screen.getByText(/가능한 여섯 결말/)).toBeTruthy()
-    expect(screen.getByRole('img', { name: /거짓말이 번진 경로/ })).toBeTruthy()
+    expect(screen.getByRole('group', { name: /거짓말이 번진 경로/ })).toBeTruthy()
     expect(screen.getByText('REPLAY JUMP POINTS')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /SCENE 03 다시 보기/ }))
+    fireEvent.click(screen.getByRole('button', { name: /SCENE 03 다시 보기 ↗/ }))
     expect(screen.getByText(/1:31 · 주방 문/)).toBeTruthy()
     expect(JSON.parse(window.localStorage.getItem(SAVE_KEY)).sceneIndex).toBe(2)
   })
@@ -165,6 +165,35 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(screen.getByText(/1:24 · 식탁/)).toBeTruthy()
   })
 
+  it('선택 뒤 상단 저장 버튼의 Enter는 질문을 넘기지 않는다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+    clickButton(/1번 진실/)
+
+    const saveButton = screen.getByRole('button', { name: '현재 기록 빠른 저장' })
+    saveButton.focus()
+    fireEvent.keyDown(saveButton, { key: 'Enter' })
+
+    expect(screen.getByText(/1:17 · 현관/)).toBeTruthy()
+    expect(screen.queryByText(/저장됨 · 이 브라우저에만 기록/)).toBeNull()
+  })
+
+  it('대화상자가 열리면 배경 게임을 보조기술과 키보드에서 격리한다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+    press('4')
+
+    const background = document.querySelector('.game-background')
+    expect(background.getAttribute('aria-hidden')).toBe('true')
+    expect(background.hasAttribute('inert')).toBe(true)
+
+    press('Escape')
+    expect(background.hasAttribute('inert')).toBe(false)
+    expect(background.getAttribute('aria-hidden')).toBeNull()
+  })
+
   it('수정키와 IME 조합 중 숫자 입력은 게임 선택 단축키를 가로채지 않는다', () => {
     render(<App />)
     clickButton(/심문실 들어가기/)
@@ -213,7 +242,7 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
   it('손상된 해부 입력이 결과 지도 렌더링을 중단시키지 않는다', () => {
     expect(() => render(<AutopsyMap autopsy={null} onJump={null} />)).not.toThrow()
 
-    expect(screen.getByRole('img', { name: /거짓말이 번진 경로/ })).toBeTruthy()
+    expect(screen.getByRole('group', { name: /거짓말이 번진 경로/ })).toBeTruthy()
     expect(screen.getByText('다시 볼 거짓말이 아직 기록되지 않았다.')).toBeTruthy()
   })
 
@@ -268,6 +297,20 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
 
     const hostile = new Proxy({}, { get() { throw new Error('autopsy unavailable') } })
     expect(() => render(<AutopsyMap autopsy={hostile} onJump={null} />)).not.toThrow()
+  })
+
+  it('SVG 거짓말 노드는 Enter와 Space로 다시 보기 지점을 연다', () => {
+    const onJump = vi.fn()
+    const { container } = render(<AutopsyMap autopsy={{ lieNodes: [{ sceneIndex: 4, id: 'lie-4', line: '기록' }] }} onJump={onJump} />)
+    const node = container.querySelector('.autopsy-lie-node')
+
+    expect(node.getAttribute('role')).toBe('button')
+    expect(node.getAttribute('tabindex')).toBe('0')
+    fireEvent.keyDown(node, { key: 'Enter' })
+    fireEvent.keyDown(node, { key: ' ' })
+
+    expect(onJump).toHaveBeenNthCalledWith(1, 4)
+    expect(onJump).toHaveBeenNthCalledWith(2, 4)
   })
 
   it('해부 지도 입력 배열은 화면 노드 수 상한을 넘기지 않는다', () => {
@@ -374,5 +417,30 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
       expect(Number(meter.getAttribute('aria-valuenow'))).toBeGreaterThanOrEqual(0)
       expect(Number(meter.getAttribute('aria-valuenow'))).toBeLessThanOrEqual(100)
     }
+  })
+
+  it('Act 5와 Act 6도 이전 거짓말 콜백을 화면과 수첩에 보존한다', () => {
+    render(<App />)
+    clickButton(/심문실 들어가기/)
+    clickButton(/첫 질문 받기/)
+
+    const answer = (key) => {
+      press(key)
+      press('Enter')
+    }
+
+    answer('2')
+    for (let sceneIndex = 1; sceneIndex < 24; sceneIndex += 1) answer('1')
+    expect(screen.getByText(/5:04 · 작은 방/)).toBeTruthy()
+    expect(screen.getByText(/ACT 01 · 기록 콜백/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /기록을 인정한다/ })).toBeTruthy()
+
+    for (let sceneIndex = 24; sceneIndex < 30; sceneIndex += 1) answer('1')
+    expect(screen.getByText(/6:02 · 빈 식탁/)).toBeTruthy()
+    expect(screen.getByText(/ACT 01 · 기록 콜백/)).toBeTruthy()
+    answer('2')
+    press('l')
+    expect(screen.getByRole('dialog', { name: '진술 수첩' })).toBeTruthy()
+    expect(screen.getByText('“기억의 빈틈을 새 문장으로 덮어 둔다.”')).toBeTruthy()
   })
 })

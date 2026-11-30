@@ -23,6 +23,9 @@ test('숨겨진 문서에서는 heartbeat를 멈추고 다시 보이면 재개�
     addEventListener(type, callback) {
       listeners.set(type, callback)
     },
+    removeEventListener(type, callback) {
+      if (listeners.get(type) === callback) listeners.delete(type)
+    },
   }
   const target = {
     AudioContext: class FakeAudioContext {
@@ -62,6 +65,51 @@ test('숨겨진 문서에서는 heartbeat를 멈추고 다시 보이면 재개�
   assert.equal(timers.size, 1)
   audio.stop()
   assert.equal(timers.size, 0)
+  assert.equal(listeners.size, 0)
+})
+
+test('음소거 상태로 시작해도 해제하면 오디오와 heartbeat를 시작한다', () => {
+  const timers = new Map()
+  let nextTimer = 0
+  let contextCount = 0
+  const target = {
+    AudioContext: class FakeAudioContext {
+      currentTime = 0
+      destination = {}
+      constructor() {
+        contextCount += 1
+      }
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {} }
+      }
+      createOscillator() {
+        return { frequency: { setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, start() {}, stop() {} }
+      }
+      resume() {}
+      close() {}
+    },
+    document: { addEventListener() {}, removeEventListener() {} },
+    setInterval(callback) {
+      const id = ++nextTimer
+      timers.set(id, callback)
+      return id
+    },
+    clearInterval(id) {
+      timers.delete(id)
+    },
+    matchMedia() {
+      return { matches: false }
+    },
+  }
+  const audio = createAudioController(target)
+
+  audio.setMuted(true)
+  assert.equal(audio.start(), true)
+  assert.equal(contextCount, 1)
+  assert.equal(timers.size, 0)
+  audio.setMuted(false)
+  assert.equal(timers.size, 1)
+  audio.stop()
 })
 
 test('오디오 업데이트가 null 또는 원시 입력을 받아도 게임을 중단시키지 않는다', () => {

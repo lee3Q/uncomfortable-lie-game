@@ -46,7 +46,7 @@ function useDialogFocus(dialogRef, closeRef, onClose) {
         return
       }
       const first = focusable[0]
-      const last = focusable.at(-1)
+      const last = focusable[focusable.length - 1]
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault()
         last.focus()
@@ -164,7 +164,7 @@ function EvidenceBoard({ state, selectedClueId, setSelectedClueId, onPin, onClos
   const closeRef = useRef(null)
   const dialogRef = useRef(null)
   useDialogFocus(dialogRef, closeRef, onClose)
-  const selected = state.evidence.find((item) => item.id === selectedClueId) || state.evidence.at(-1)
+  const selected = state.evidence.find((item) => item.id === selectedClueId) || state.evidence[state.evidence.length - 1]
   const npcLines = state.testimonies.filter((item) => item.type === 'npc').slice().reverse()
   return (
     <div className="overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
@@ -211,7 +211,11 @@ function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onTo
         setFeedback({ ok: true, text: '선택이 기록 대기 중이다. Enter로 다음 질문으로 넘긴다.' })
       }
       if (event.key === 'Enter' && selected) {
-        const choiceButton = event.target instanceof HTMLElement ? event.target.closest('[data-choice-id]') : null
+        const target = event.target instanceof HTMLElement ? event.target : document.activeElement
+        const choiceButton = target?.closest('[data-choice-id]')
+        const isInteractiveTarget = target?.matches(focusableSelector)
+        const isNextButton = target === nextButton.current
+        if (isInteractiveTarget && !choiceButton && !isNextButton) return
         if (!choiceButton || choiceButton.dataset.choiceId === selected) {
           event.preventDefault()
           nextButton.current?.click()
@@ -243,25 +247,29 @@ function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onTo
   const cross = scene.crossExamines && state.choices.find((item) => item.sceneId === scene.crossExamines)
   const visibleChoices = callback?.choices || scene.choices
   return (
-    <main className="shell game-shell">
-      <TopBar onReset={onReset} onOpenLedger={() => setPanel('ledger')} onOpenBoard={() => setPanel('board')} onSave={onSave} notice={notice} muted={muted} onToggleMute={onToggleMute} />
-      <div className="progress-line"><span style={{ width: `${(state.sceneIndex / scenes.length) * 100}%` }} /></div>
-      <div className="game-grid">
-        <Axes state={state} />
-        <section className="scene-column" aria-labelledby="scene-question">
-          <div className="scene-kicker"><span>{scene.actTitle}</span><span>{String(scene.index + 1).padStart(2, '0')} / {scenes.length} · {scene.place}</span></div>
-          <p className="scene-subtitle">{scene.actSubtitle}</p>
-          <div className="question-block"><div className="avatar" aria-hidden="true">{scene.speaker.slice(0, 1)}</div><div><p className="speaker">{scene.speaker} · 질문을 바꿔 말하지 않는다</p><h2 id="scene-question">“{scene.prompt}”</h2></div></div>
-          {callback && <div className="cross-exam dynamic-callback" role="note"><span>ACT {callback.sourceSceneIndex < 6 ? '01' : callback.sourceSceneIndex < 12 ? '02' : '03'} · 기록 콜백</span><p>“{callback.quote}”</p><strong>{callback.prompt}</strong><small>{callback.discrepancy}</small></div>}
-          {!callback && cross && <div className="cross-exam" role="note"><span>두 막 전의 네 진술</span><p>“{state.testimonies.find((item) => item.id === `${cross.sceneId}-player`)?.line || '기록을 찾는 중'}”</p><small>이번 대답이 달라지면 자기모순으로 기록된다.</small></div>}
-          <div className="choice-area"><p className="choice-label">{callback ? '대질에 어떻게 응할까?' : '어떻게 대답할까?'} <span>숫자키 1–3 · 4 보드</span></p><div className="choice-list">{visibleChoices.map((choice) => <ChoiceButton key={choice.id} choice={choice} selected={selected === choice.id} onChoose={() => choose(choice.id)} />)}</div></div>
-          {selected && <div className="reaction" aria-live="polite"><div><span>미세 반응</span><p>{scene.clue.body}</p></div><div className="micro-tell"><span>네가 남긴 흔적</span><p>멈춤 {currentChoice.id === 'evade' ? '2.6' : currentChoice.id === 'lie' ? '0.4' : '1.8'}초 · {currentChoice.id === 'evade' ? '주어를 지웠다' : currentChoice.id === 'lie' ? '문장을 잘랐다' : '구체적인 시각을 덧붙였다'}</p></div></div>}
-          <div className="scene-actions"><button ref={nextButton} className="button button-primary next-button" disabled={!selected} onClick={next}>{state.sceneIndex === scenes.length - 1 ? '최종 기록 남기기' : '다음 질문'} <span>↗</span></button><button className="button button-quiet" onClick={() => setPanel('board')}>단서 핀 꽂기 <span>E</span></button></div>
-        </section>
+    <>
+      <div className="game-background" aria-hidden={panel ? 'true' : undefined} inert={panel ? true : undefined}>
+        <main className="shell game-shell">
+          <TopBar onReset={onReset} onOpenLedger={() => setPanel('ledger')} onOpenBoard={() => setPanel('board')} onSave={onSave} notice={notice} muted={muted} onToggleMute={onToggleMute} />
+          <div className="progress-line"><span style={{ width: `${(state.sceneIndex / scenes.length) * 100}%` }} /></div>
+          <div className="game-grid">
+            <Axes state={state} />
+            <section className="scene-column" aria-labelledby="scene-question">
+              <div className="scene-kicker"><span>{scene.actTitle}</span><span>{String(scene.index + 1).padStart(2, '0')} / {scenes.length} · {scene.place}</span></div>
+              <p className="scene-subtitle">{scene.actSubtitle}</p>
+              <div className="question-block"><div className="avatar" aria-hidden="true">{scene.speaker.slice(0, 1)}</div><div><p className="speaker">{scene.speaker} · 질문을 바꿔 말하지 않는다</p><h2 id="scene-question">“{scene.prompt}”</h2></div></div>
+              {callback && <div className="cross-exam dynamic-callback" role="note"><span>ACT {callback.sourceSceneIndex < 6 ? '01' : callback.sourceSceneIndex < 12 ? '02' : '03'} · 기록 콜백</span><p>“{callback.quote}”</p><strong>{callback.prompt}</strong><small>{callback.discrepancy}</small></div>}
+              {!callback && cross && <div className="cross-exam" role="note"><span>두 막 전의 네 진술</span><p>“{state.testimonies.find((item) => item.id === `${cross.sceneId}-player`)?.line || '기록을 찾는 중'}”</p><small>이번 대답이 달라지면 자기모순으로 기록된다.</small></div>}
+              <div className="choice-area"><p className="choice-label">{callback ? '대질에 어떻게 응할까?' : '어떻게 대답할까?'} <span>숫자키 1–3 · 4 보드</span></p><div className="choice-list">{visibleChoices.map((choice) => <ChoiceButton key={choice.id} choice={choice} selected={selected === choice.id} onChoose={() => choose(choice.id)} />)}</div></div>
+              {selected && <div className="reaction" aria-live="polite"><div><span>미세 반응</span><p>{scene.clue.body}</p></div><div className="micro-tell"><span>네가 남긴 흔적</span><p>멈춤 {currentChoice.id === 'evade' ? '2.6' : currentChoice.id === 'lie' ? '0.4' : '1.8'}초 · {currentChoice.id === 'evade' ? '주어를 지웠다' : currentChoice.id === 'lie' ? '문장을 잘랐다' : '구체적인 시각을 덧붙였다'}</p></div></div>}
+              <div className="scene-actions"><button ref={nextButton} className="button button-primary next-button" disabled={!selected} onClick={next}>{state.sceneIndex === scenes.length - 1 ? '최종 기록 남기기' : '다음 질문'} <span>↗</span></button><button className="button button-quiet" onClick={() => setPanel('board')}>단서 핀 꽂기 <span>E</span></button></div>
+            </section>
+          </div>
+        </main>
       </div>
       {panel === 'ledger' && <Ledger state={state} scene={scene} onClose={() => setPanel(null)} />}
       {panel === 'board' && <EvidenceBoard state={state} selectedClueId={selectedClueId} setSelectedClueId={setSelectedClueId} onPin={pin} onClose={() => setPanel(null)} feedback={feedback} />}
-    </main>
+    </>
   )
 }
 

@@ -57,6 +57,7 @@ export function createAudioController(target = globalThis) {
   let intensity = 0
   let resumeAttempt = 0
   let started = false
+  let listening = false
 
   const clearTimer = () => {
     if (heartbeatTimer !== null) {
@@ -106,10 +107,25 @@ export function createAudioController(target = globalThis) {
     else if (started) startHeartbeat()
   }
 
-  try {
-    target.document?.addEventListener?.('visibilitychange', onVisibilityChange)
-  } catch {
-    // A host without a usable document can still use the audio controller.
+  const addVisibilityListener = () => {
+    if (listening) return
+    try {
+      target.document?.addEventListener?.('visibilitychange', onVisibilityChange)
+      listening = true
+    } catch {
+      // A host without a usable document can still use the audio controller.
+    }
+  }
+
+  const removeVisibilityListener = () => {
+    if (!listening) return
+    try {
+      target.document?.removeEventListener?.('visibilitychange', onVisibilityChange)
+    } catch {
+      // Cleanup remains best-effort when the host document is unavailable.
+    } finally {
+      listening = false
+    }
   }
 
   const ensureGraph = () => {
@@ -140,10 +156,11 @@ export function createAudioController(target = globalThis) {
 
   return {
     start() {
-      if (disabled || muted) return false
+      if (disabled) return false
       ensureGraph()
       if (!context || !master || !pulse || !pulseGain) return false
       try {
+        addVisibilityListener()
         started = true
         const attempt = ++resumeAttempt
         const resumed = context.resume?.()
@@ -197,6 +214,7 @@ export function createAudioController(target = globalThis) {
       started = false
       resumeAttempt += 1
       clearTimer()
+      removeVisibilityListener()
       try {
         pulse?.stop()
       } catch {
