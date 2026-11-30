@@ -127,7 +127,7 @@ function lieTestimoniesFor(state) {
 
 export function getCrossActCallback(state, scene = getScene(state)) {
   const canonicalScene = isRecord(scene) && typeof scene.id === 'string' && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
-  if (!canonicalScene || canonicalScene.index !== state?.sceneIndex || canonicalScene.act < 4 || !isCanonicalHistory(state)) return null
+  if (!canonicalScene || state?.phase !== 'playing' || canonicalScene.id !== state?.currentSceneId || canonicalScene.index !== state?.sceneIndex || canonicalScene.act < 4 || !isCanonicalHistory(state)) return null
   const lies = lieTestimoniesFor(state)
   if (lies.length === 0) return null
   const source = lies[(canonicalScene.index - 18) % lies.length]
@@ -293,7 +293,7 @@ export function pinContradiction(state, clueId, testimonyId) {
 }
 
 export function replayToScene(state, sceneIndex) {
-  if (!isRecord(state) || !Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length || !Array.isArray(state.choices) || !Array.isArray(state.evidence) || !Array.isArray(state.pins)) return null
+  if (!isValidSavedState(state) || !Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return null
   let next = { ...createInitialState(), phase: 'playing' }
   for (const choice of state.choices.slice(0, sceneIndex)) next = applyChoice(next, choice.choice)
   for (const pin of state.pins) {
@@ -304,6 +304,7 @@ export function replayToScene(state, sceneIndex) {
 }
 
 export function getEnding(state) {
+  if (!isRecord(state)) return endings.witness
   if (state.selfContradictions >= 5 || state.lieCount >= 22) return endings.exposed
   if (state.evadeCount >= 24) return endings.silence
   if (state.lateTruthCount >= 4 && state.lieCount >= 8 && state.lieCount < 22 && state.truthPressure >= 55) return endings.confession
@@ -313,6 +314,7 @@ export function getEnding(state) {
 }
 
 export function getAutopsy(state) {
+  if (!isAutopsyState(state)) state = createInitialState()
   const ending = getEnding(state)
   const choiceTotal = state.choices.length || 1
   const accuracyTotal = state.correctPins + state.incorrectPins
@@ -368,6 +370,20 @@ export function getAutopsy(state) {
       { label: '정확히 핀 모순', value: state.correctPins, tone: 'blue' },
     ],
   }
+}
+
+function isAutopsyState(state) {
+  const countFields = ['selfContradictions', 'correctPins', 'incorrectPins', 'truthCount', 'lieCount', 'evadeCount']
+  return isRecord(state)
+    && Array.isArray(state.choices)
+    && Array.isArray(state.testimonies)
+    && Array.isArray(state.evidence)
+    && Array.isArray(state.pins)
+    && state.choices.every(isRecord)
+    && state.testimonies.every(isRecord)
+    && state.evidence.every(isRecord)
+    && state.pins.every(isRecord)
+    && countFields.every((field) => Number.isFinite(state[field]))
 }
 
 function getStorage() {

@@ -165,6 +165,14 @@ test('4막 콜백은 현재 정본 장면으로 정규화하고 위조 장면의
   assert.equal(callback.sourceSceneIndex, 0)
 })
 
+test('대질 콜백은 현재 장면 ID나 진행 단계가 위조되면 노출되지 않는다', () => {
+  const state = play(['lie', ...Array(17).fill('truth')])
+  const scene = getScene(state)
+
+  assert.equal(getCrossActCallback({ ...state, currentSceneId: scenes[19].id }, scene), null)
+  assert.equal(getCrossActCallback({ ...state, phase: 'result' }, scene), null)
+})
+
 test('대질 콜백은 위조된 과거 진술을 기록으로 사용하지 않는다', () => {
   const state = play(['lie', ...Array(17).fill('truth')])
   const forged = {
@@ -399,6 +407,19 @@ test('장면 재생은 해당 장면 이후에 생성된 핀을 과거 상태에
   assert.equal(pinnedLater.pins[0].sceneIndex, 20)
   assert.equal(replayed.sceneIndex, 3)
   assert.equal(replayed.suspicion, 22)
+})
+
+test('장면 재생은 손상된 저장 이력을 안전하게 거부한다', () => {
+  const state = play(['truth', 'lie', 'evade'])
+  const forged = { ...state, choices: state.choices.map((choice, index) => index === 1 ? { ...choice, sceneId: scenes[0].id } : choice) }
+
+  assert.equal(replayToScene(forged, 2), null)
+})
+
+test('결말과 해부 투영은 외부의 불완전 입력에서 예외를 던지지 않는다', () => {
+  assert.equal(getEnding(null).key, 'witness')
+  assert.equal(getAutopsy(null).choiceTotal, 0)
+  assert.equal(getAutopsy({ choices: [null], testimonies: [], evidence: [], pins: [] }).choiceTotal, 0)
 })
 
 test('복원 불가능한 상태는 저장 성공으로 보고하지 않는다', () => {
