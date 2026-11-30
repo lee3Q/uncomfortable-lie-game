@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+
+import { readFileSync } from 'node:fs'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import App from '../src/App'
+import { SAVE_KEY } from '../src/game'
+
+const styles = readFileSync('src/styles.css', 'utf8')
+
+function clickButton(name) {
+  fireEvent.click(screen.getByRole('button', { name }))
+}
+
+function press(key) {
+  fireEvent.keyDown(window, { key })
+}
+
+function contrastRatio(foreground, background) {
+  const luminance = (hex) => {
+    const channels = hex.slice(1).match(/.{2}/g).map((value) => Number.parseInt(value, 16) / 255)
+    const linear = channels.map((value) => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+    return (0.2126 * linear[0]) + (0.7152 * linear[1]) + (0.0722 * linear[2])
+  }
+  const light = Math.max(luminance(foreground), luminance(background))
+  const dark = Math.min(luminance(foreground), luminance(background))
+  return (light + 0.05) / (dark + 0.05)
+}
+
+beforeEach(() => {
+  window.localStorage.clear()
+})
+
+afterEach(() => {
+  document.body.innerHTML = ''
+  window.localStorage.clear()
+})
+
+describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
+  it('타이틀부터 여섯 막, 모순 핀, 거짓말 해부까지 클릭과 키보드로 완주한다', () => {
+    render(<App />)
+
+    expect(screen.getByRole('heading', { name: /불편한\s*거짓말/ })).toBeTruthy()
+    clickButton(/심문실 들어가기/)
+    expect(screen.getByRole('heading', { name: /말은 세 가지/ })).toBeTruthy()
+    clickButton(/첫 질문 받기/)
+    expect(screen.getByText(/1막 · 식기 아래의 이름/)).toBeTruthy()
+    expect(screen.getByText(/현관의 센서등이 꺼진 뒤/)).toBeTruthy()
+
+    clickButton(/1번 진실/)
+    clickButton(/다음 질문/)
+    expect(screen.getByText(/1:24 · 식탁/)).toBeTruthy()
+
+    press('1')
+    press('Enter')
+    expect(screen.getByText(/1:31 · 주방 문/)).toBeTruthy()
+
+    press('2')
+    press('Enter')
+    press('3')
+    press('Enter')
+    press('1')
+    press('Enter')
+    press('2')
+    press('Enter')
+    expect(screen.getByText(/2막 · 젖은 복도의 시간/)).toBeTruthy()
+
+    press('4')
+    const board = screen.getByRole('dialog', { name: '단서·모순 보드' })
+    expect(board).toBeTruthy()
+    const contradictionTarget = screen.getAllByRole('article').find((article) => article.textContent.includes('SCENE 05'))
+    expect(contradictionTarget).toBeTruthy()
+    fireEvent.click(within(contradictionTarget).getByRole('button', { name: '핀 꽂기' }))
+    expect(screen.getByRole('status').textContent).toMatch(/정확한 모순/)
+
+    press('Escape')
+    expect(screen.queryByRole('dialog', { name: '단서·모순 보드' })).toBeNull()
+
+    for (let sceneIndex = 6; sceneIndex < 36; sceneIndex += 1) {
+      press(String((sceneIndex % 3) + 1))
+      press('Enter')
+    }
+
+    expect(screen.getByText(/CASE CLOSED · LIE AUTOPSY/)).toBeTruthy()
+    expect(screen.getByText('거짓말 해부')).toBeTruthy()
+    expect(screen.getByText(/가능한 여섯 결말/)).toBeTruthy()
+  })
+
+  it('손상된 localStorage에서도 새 타이틀 화면으로 안전하게 복구한다', () => {
+    window.localStorage.setItem(SAVE_KEY, '{not valid json')
+
+    render(<App />)
+
+    expect(screen.getByRole('heading', { name: /불편한\s*거짓말/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /이어서 기록 열기/ })).toBeNull()
+  })
+
+  it('주요 버튼의 이름과 포커스·대비 스타일 가드레일을 유지한다', () => {
+    render(<App />)
+
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.length).toBeGreaterThan(0)
+    for (const button of buttons) {
+      expect(button.textContent.trim() || button.getAttribute('aria-label')).toBeTruthy()
+    }
+
+    expect(styles).toMatch(/button:focus-visible\s*\{/)
+    expect(styles).toMatch(/prefers-reduced-motion:\s*reduce/)
+    expect(contrastRatio('#f1eee8', '#101113')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#c3c5ca', '#101113')).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio('#d0d0d0', '#1c1e23')).toBeGreaterThanOrEqual(4.5)
+  })
+})

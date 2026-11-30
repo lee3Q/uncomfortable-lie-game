@@ -33,7 +33,7 @@ function Start({ hasSave, onStart, onResume }) {
         <p>6막 · 36씬 · 6개의 결말</p>
         <button className="button button-primary" onClick={onStart}>심문실 들어가기 <span>↗</span></button>
         {hasSave && <button className="button button-quiet" onClick={onResume}>이어서 기록 열기 <span>→</span></button>}
-        <p className="hint">1–3 선택 · L 진술 수첩 · E 단서 보드 · S 빠른 저장 · Esc 닫기</p>
+        <p className="hint">1–3 선택 · 4 단서 보드 · L 진술 수첩 · E 보드 · S 저장 · Esc 닫기</p>
       </div>
       <p className="micro">이 게임에는 정답이 없습니다. 다만 결과는 남습니다.</p>
     </main>
@@ -142,7 +142,7 @@ function Game({ state, setState, onReset, onSave, notice, setNotice }) {
       if (event.key === 'Escape') { setPanel(null); return }
       if (panel) return
       if (event.key.toLowerCase() === 'l') { setPanel('ledger'); return }
-      if (event.key.toLowerCase() === 'e') { setPanel('board'); return }
+      if (event.key.toLowerCase() === 'e' || event.key === '4') { setPanel('board'); return }
       if (event.key.toLowerCase() === 's') { onSave(); return }
       if (/^[1-3]$/.test(event.key) && scene) {
         const choice = scene.choices[Number(event.key) - 1]
@@ -182,7 +182,7 @@ function Game({ state, setState, onReset, onSave, notice, setNotice }) {
           <p className="scene-subtitle">{scene.actSubtitle}</p>
           <div className="question-block"><div className="avatar" aria-hidden="true">{scene.speaker.slice(0, 1)}</div><div><p className="speaker">{scene.speaker} · 질문을 바꿔 말하지 않는다</p><h2 id="scene-question">“{scene.prompt}”</h2></div></div>
           {cross && <div className="cross-exam" role="note"><span>두 막 전의 네 진술</span><p>“{state.testimonies.find((item) => item.id === `${cross.sceneId}-player`)?.line || '기록을 찾는 중'}”</p><small>이번 대답이 달라지면 자기모순으로 기록된다.</small></div>}
-          <div className="choice-area"><p className="choice-label">어떻게 대답할까? <span>숫자키 1–3</span></p><div className="choice-list">{scene.choices.map((choice) => <ChoiceButton key={choice.id} choice={choice} selected={selected === choice.id} onChoose={() => choose(choice.id)} />)}</div></div>
+          <div className="choice-area"><p className="choice-label">어떻게 대답할까? <span>숫자키 1–3 · 4 보드</span></p><div className="choice-list">{scene.choices.map((choice) => <ChoiceButton key={choice.id} choice={choice} selected={selected === choice.id} onChoose={() => choose(choice.id)} />)}</div></div>
           {selected && <div className="reaction" aria-live="polite"><div><span>미세 반응</span><p>{scene.clue.body}</p></div><div className="micro-tell"><span>네가 남긴 흔적</span><p>멈춤 {currentChoice.id === 'evade' ? '2.6' : currentChoice.id === 'lie' ? '0.4' : '1.8'}초 · {currentChoice.id === 'evade' ? '주어를 지웠다' : currentChoice.id === 'lie' ? '문장을 잘랐다' : '구체적인 시각을 덧붙였다'}</p></div></div>}
           <div className="scene-actions"><button ref={nextButton} className="button button-primary next-button" disabled={!selected} onClick={next}>{state.sceneIndex === scenes.length - 1 ? '최종 기록 남기기' : '다음 질문'} <span>↗</span></button><button className="button button-quiet" onClick={() => setPanel('board')}>단서 핀 꽂기 <span>E</span></button></div>
         </section>
