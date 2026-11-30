@@ -22,6 +22,19 @@ test('오디오 업데이트가 null 또는 원시 입력을 받아도 게임을
   assert.equal(audio.isDisabled(), true)
 })
 
+test('오디오 지표 getter가 실패해도 업데이트가 호출자를 중단시키지 않는다', () => {
+  const audio = createAudioController({})
+  const metrics = Object.create(null, {
+    suspicion: {
+      get() {
+        throw new Error('metrics unavailable')
+      },
+    },
+  })
+
+  assert.doesNotThrow(() => audio.update(metrics))
+})
+
 test('오디오 API 접근자가 예외를 던져도 컨트롤러 생성이 중단되지 않는다', () => {
   const target = Object.create(null, {
     AudioContext: {

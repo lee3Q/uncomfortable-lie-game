@@ -2,10 +2,10 @@
 
 import { readFileSync } from 'node:fs'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../src/App'
 import AutopsyMap from '../src/components/AutopsyMap'
-import { SAVE_KEY } from '../src/game'
+import { createInitialState, loadState, SAVE_KEY, saveState } from '../src/game'
 
 const styles = readFileSync('src/styles.css', 'utf8')
 
@@ -33,6 +33,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   document.body.innerHTML = ''
   window.localStorage.clear()
 })
@@ -125,6 +126,19 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
 
     expect(screen.getByRole('heading', { name: /불편한\s*거짓말/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /이어서 기록 열기/ })).toBeNull()
+  })
+
+  it('저장소가 리셋을 무시하면 남은 기록을 다시 열 수 있게 보인다', () => {
+    expect(saveState({ ...createInitialState(), phase: 'playing' }, window.localStorage)).toBe(true)
+    expect(window.localStorage.getItem(SAVE_KEY)).toBeTruthy()
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {})
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: '게임을 처음부터 리셋' }))
+
+    expect(window.localStorage.getItem(SAVE_KEY)).toBeTruthy()
+    expect(loadState(window.localStorage)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /이어서 기록 열기/ })).toBeTruthy()
   })
 
   it('포커스한 선택 버튼의 Enter는 이전 선택을 먼저 제출하지 않는다', () => {

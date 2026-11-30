@@ -133,8 +133,16 @@ export function createAudioController(target = globalThis) {
       }
     },
     update(metrics = {}) {
-      const { suspicion = 0, truthPressure = 0 } = metrics ?? {}
-      intensity = (clamp(suspicion) + clamp(truthPressure)) / 200
+      let suspicion = 0
+      let truthPressure = 0
+      try {
+        suspicion = clamp(metrics?.suspicion)
+        truthPressure = clamp(metrics?.truthPressure)
+      } catch {
+        // A host integration can provide a getter that fails while reading metrics.
+        // Keep the audio layer best-effort and fall back to silence for that update.
+      }
+      intensity = (suspicion + truthPressure) / 200
       if (disabled) return
       if (!context || !pulse || !pulseGain) return
       try {

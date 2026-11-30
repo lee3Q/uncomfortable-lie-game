@@ -713,6 +713,35 @@ test('리셋은 주 슬롯과 백업 슬롯을 함께 비운다', () => {
   assert.equal(loadState(storage), null)
 })
 
+test('저장소가 삭제를 조용히 무시하면 리셋 성공으로 보고하지 않는다', () => {
+  const storage = {
+    getItem: () => JSON.stringify(play(['truth'])),
+    setItem() {},
+    removeItem() {},
+  }
+
+  assert.equal(clearSavedState(storage), false)
+})
+
+test('throwing proxy 입력은 저장·재생·해부 경계를 통과하며 예외를 던지지 않는다', () => {
+  const hostile = new Proxy({}, {
+    get() {
+      throw new Error('hostile state access')
+    },
+    ownKeys() {
+      throw new Error('hostile state enumeration')
+    },
+  })
+  const storage = memoryStorage()
+
+  assert.doesNotThrow(() => saveState(hostile, storage))
+  assert.equal(saveState(hostile, storage), false)
+  assert.doesNotThrow(() => replayToScene(hostile, 0))
+  assert.equal(replayToScene(hostile, 0), null)
+  assert.doesNotThrow(() => getAutopsy(hostile))
+  assert.equal(getAutopsy(hostile).choiceTotal, 0)
+})
+
 test('저장소가 없으면 리셋 성공으로 보고하지 않는다', () => {
   assert.equal(clearSavedState(null), false)
 })

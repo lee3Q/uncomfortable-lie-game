@@ -311,7 +311,7 @@ export function pinContradiction(state, clueId, testimonyId) {
 }
 
 export function replayToScene(state, sceneIndex) {
-  if (!isValidSavedState(state) || !Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return null
+  if (!isSafelyValidSavedState(state) || !Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return null
   if (sceneIndex > state.sceneIndex) return null
   let next = { ...createInitialState(), phase: 'playing' }
   for (const choice of state.choices.slice(0, sceneIndex)) next = applyChoice(next, choice.choice)
@@ -333,7 +333,7 @@ export function getEnding(state) {
 }
 
 export function getAutopsy(state) {
-  if (!isValidSavedState(state)) state = createInitialState()
+  if (!isSafelyValidSavedState(state)) state = createInitialState()
   const ending = getEnding(state)
   const choiceTotal = state.choices.length || 1
   const accuracyTotal = state.correctPins + state.incorrectPins
@@ -653,6 +653,14 @@ function isValidSavedState(parsed) {
     && parsed.pins.every((item, index) => samePin(item, expected.pins[index]))
 }
 
+function isSafelyValidSavedState(parsed) {
+  try {
+    return isValidSavedState(parsed)
+  } catch {
+    return false
+  }
+}
+
 function readSavedState(storage, key) {
   try {
     const raw = storage.getItem(key)
@@ -701,8 +709,9 @@ function restorePrimaryFromBackup(storage) {
 }
 
 export function saveState(state, storage = getStorage()) {
-  if (!storage || !isValidSavedState(state)) return false
+  if (!storage) return false
   try {
+    if (!isValidSavedState(state)) return false
     const payload = { ...state, savedAt: new Date().toISOString() }
     const serialized = JSON.stringify(payload)
     if (!writeVerifiedState(storage, SAVE_KEY, serialized)) {
@@ -729,6 +738,7 @@ export function clearSavedState(storage = getStorage()) {
   for (const key of [SAVE_KEY, BACKUP_SAVE_KEY]) {
     try {
       storage.removeItem(key)
+      if (storage.getItem(key) != null) cleared = false
     } catch {
       cleared = false
     }

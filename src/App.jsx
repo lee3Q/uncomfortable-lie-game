@@ -310,7 +310,13 @@ export default function App() {
   }
   const startAudio = () => audioRef.current?.start()
   const begin = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); if (saveState(next)) setHasSave(true) }
-  const reset = () => { clearSavedState(); setHasSave(false); setState(createInitialState()); setScreen('start'); setResultLedger(false) }
+  const reset = () => {
+    const cleared = clearSavedState()
+    setHasSave(cleared ? false : Boolean(loadState()))
+    setState(createInitialState())
+    setScreen('start')
+    setResultLedger(false)
+  }
   const replay = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); setResultLedger(false); if (saveState(next)) setHasSave(true) }
   const jumpToScene = (sceneIndex) => {
     if (!Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return
