@@ -88,6 +88,7 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(screen.getByText('REPLAY JUMP POINTS')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /SCENE 03 다시 보기/ }))
     expect(screen.getByText(/1:31 · 주방 문/)).toBeTruthy()
+    expect(JSON.parse(window.localStorage.getItem(SAVE_KEY)).sceneIndex).toBe(2)
   })
 
   it('Act 4에서 이전 막의 거짓말을 정확히 인용하고 대질 분기를 키보드로 고른다', () => {

@@ -256,7 +256,7 @@ export function applyChoice(state, choice, scene = getScene(state)) {
     truthPressure: clamp(state.truthPressure + delta.truthPressure + (selfContradiction ? 9 : 0)),
     choices: [...state.choices, { sceneId: canonicalScene.id, sceneIndex: canonicalScene.index, choice, act: canonicalScene.act, selfContradiction }],
     testimonies: [...state.testimonies, npcTestimony, playerTestimony],
-    evidence: [...state.evidence, canonicalScene.clue],
+    evidence: [...state.evidence, { ...canonicalScene.clue }],
     selfContradictions: state.selfContradictions + (selfContradiction ? 1 : 0),
     truthCount: state.truthCount + (choice === 'truth' ? 1 : 0),
     lieCount: state.lieCount + (choice === 'lie' ? 1 : 0),
@@ -628,13 +628,29 @@ function writeVerifiedState(storage, key, serialized) {
   }
 }
 
+function restorePrimaryFromBackup(storage) {
+  try {
+    const serialized = storage.getItem(BACKUP_SAVE_KEY)
+    if (!serialized) return false
+    const parsed = normalizeSavedState(JSON.parse(serialized))
+    if (!isValidSavedState(parsed)) return false
+    storage.setItem(SAVE_KEY, serialized)
+    return storage.getItem(SAVE_KEY) === serialized
+  } catch {
+    return false
+  }
+}
+
 export function saveState(state, storage = getStorage()) {
   if (!storage || !isValidSavedState(state)) return false
   try {
     const payload = { ...state, savedAt: new Date().toISOString() }
     const serialized = JSON.stringify(payload)
-    if (!writeVerifiedState(storage, SAVE_KEY, serialized)) return false
-    writeVerifiedState(storage, BACKUP_SAVE_KEY, serialized)
+    if (!writeVerifiedState(storage, SAVE_KEY, serialized)) {
+      restorePrimaryFromBackup(storage)
+      return false
+    }
+    if (!writeVerifiedState(storage, BACKUP_SAVE_KEY, serialized)) writeVerifiedState(storage, BACKUP_SAVE_KEY, serialized)
     return true
   } catch {
     return false
@@ -649,10 +665,11 @@ export function loadState(storage = getStorage()) {
 }
 
 export function clearSavedState(storage = getStorage()) {
+  if (!storage) return false
   let cleared = true
   for (const key of [SAVE_KEY, BACKUP_SAVE_KEY]) {
     try {
-      storage?.removeItem(key)
+      storage.removeItem(key)
     } catch {
       cleared = false
     }

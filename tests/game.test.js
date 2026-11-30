@@ -76,6 +76,16 @@ test('선택은 네 심리 축, 진술 수첩, 미세 반응을 함께 갱신한
   assert.ok(next.truthPressure < state.truthPressure)
 })
 
+test('상태 이력의 단서 객체는 이후 정본 장면과 서로 격리된다', () => {
+  const first = play(['truth'])
+  first.evidence[0].body = '외부에서 변조된 단서'
+
+  const second = play(['truth'])
+
+  assert.notEqual(second.evidence[0].body, '외부에서 변조된 단서')
+  assert.equal(second.evidence[0].body, scenes[0].clue.body)
+})
+
 test('단서와 증언의 정확한 연결은 압박을 낮추고 오연결은 기록된다', () => {
   const state = play(['truth', 'truth'])
   const clue = state.evidence[1]
@@ -507,6 +517,30 @@ test('부분 저장과 재시도는 마지막 정상 스냅샷을 보존하고 �
   assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
 })
 
+test('primary 쓰기가 유효한 오염 스냅샷으로 끝나도 backup 스냅샷으로 복구한다', () => {
+  const values = new Map()
+  let corruptPrimaryOnNextWrite = false
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      if (key === SAVE_KEY && corruptPrimaryOnNextWrite) {
+        values.set(key, JSON.stringify({ ...play(['truth', 'lie', 'evade']), savedAt: '2026-01-01T00:00:00.000Z' }))
+        corruptPrimaryOnNextWrite = false
+        throw new Error('simulated valid partial overwrite')
+      }
+      values.set(key, value)
+    },
+    removeItem: (key) => values.delete(key),
+  }
+  const first = play(['truth'])
+  const second = play(['truth', 'lie'])
+
+  assert.equal(saveState(first, storage), true)
+  corruptPrimaryOnNextWrite = true
+  assert.equal(saveState(second, storage), false)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...first, savedAt: null })
+})
+
 test('백업 슬롯의 부분 기록은 검증된 주 슬롯의 저장 성공을 가리지 않는다', () => {
   const values = new Map()
   let writeCount = 0
@@ -565,4 +599,8 @@ test('리셋은 주 슬롯과 백업 슬롯을 함께 비운다', () => {
   assert.equal(saveState(play(['truth']), storage), true)
   assert.equal(clearSavedState(storage), true)
   assert.equal(loadState(storage), null)
+})
+
+test('저장소가 없으면 리셋 성공으로 보고하지 않는다', () => {
+  assert.equal(clearSavedState(null), false)
 })

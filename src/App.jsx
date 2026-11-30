@@ -320,6 +320,7 @@ export default function App() {
     setState(next)
     setScreen('game')
     setResultLedger(false)
+    if (saveState(next)) setHasSave(true)
   }
   const toggleMute = () => setMuted((value) => !value)
   if (resultLedger) return <><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(false)} onJump={jumpToScene} muted={muted} onToggleMute={toggleMute} /><Ledger state={state} scene={null} onClose={() => setResultLedger(false)} /></>
