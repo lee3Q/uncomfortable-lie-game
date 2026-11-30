@@ -55,6 +55,7 @@ export function createAudioController(target = globalThis) {
   let heartbeatTimer = null
   let muted = false
   let intensity = 0
+  let resumeAttempt = 0
 
   const clearTimer = () => {
     if (heartbeatTimer !== null) {
@@ -123,8 +124,13 @@ export function createAudioController(target = globalThis) {
       ensureGraph()
       if (!context || !master || !pulse || !pulseGain) return false
       try {
+        const attempt = ++resumeAttempt
         const resumed = context.resume?.()
-        if (resumed && typeof resumed.catch === 'function') resumed.catch(() => {})
+        if (resumed && typeof resumed.catch === 'function') {
+          resumed.catch(() => {
+            if (attempt === resumeAttempt) clearTimer()
+          })
+        }
         setMasterGain()
         startHeartbeat()
         return true
@@ -167,6 +173,7 @@ export function createAudioController(target = globalThis) {
       return muted
     },
     stop() {
+      resumeAttempt += 1
       clearTimer()
       try {
         pulse?.stop()

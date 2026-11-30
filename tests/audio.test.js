@@ -109,10 +109,11 @@ test('AudioContext의 비동기 resume·close 실패와 오실레이터 오류�
 
   assert.equal(audio.start(), true)
   assert.equal(timers.size, 1)
+  await Promise.resolve()
+  assert.equal(timers.size, 0)
   for (const callback of timers.values()) callback()
   audio.stop()
   assert.equal(timers.size, 0)
-  await Promise.resolve()
   assert.equal(audio.isDisabled(), false)
 })
 
@@ -145,4 +146,50 @@ test('오디오 그래프 생성이 중간에 실패하면 부분적으로 만�
   audio.stop()
   await Promise.resolve()
   assert.equal(closeCount, 1)
+})
+
+test('오래된 resume 실패는 이후 시작된 heartbeat를 끄지 않는다', async () => {
+  const timers = new Map()
+  const resumes = []
+  let nextTimer = 0
+  const target = {
+    AudioContext: class FakeAudioContext {
+      currentTime = 0
+      destination = {}
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {} }
+      }
+      createOscillator() {
+        return { frequency: { setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, start() {}, stop() {} }
+      }
+      resume() {
+        return new Promise((resolve, reject) => resumes.push({ resolve, reject }))
+      }
+      close() {}
+    },
+    setInterval(callback) {
+      const id = ++nextTimer
+      timers.set(id, callback)
+      return id
+    },
+    clearInterval(id) {
+      timers.delete(id)
+    },
+    matchMedia() {
+      return { matches: false }
+    },
+  }
+  const audio = createAudioController(target)
+
+  assert.equal(audio.start(), true)
+  audio.stop()
+  assert.equal(audio.start(), true)
+  assert.equal(timers.size, 1)
+  resumes[0].reject(new Error('stale gesture denied'))
+  await Promise.resolve()
+  assert.equal(timers.size, 1)
+  resumes[1].reject(new Error('current gesture denied'))
+  await Promise.resolve()
+  assert.equal(timers.size, 0)
+  audio.stop()
 })

@@ -459,6 +459,21 @@ test('장면 재생은 해당 장면 이후에 생성된 핀을 과거 상태에
   assert.equal(replayed.suspicion, 22)
 })
 
+test('장면 재생은 핀의 원래 기록 시점과 상태를 보존한다', () => {
+  let state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+  state = pinContradiction(state, clue.id, target.id)
+  state = applyChoice(state, 'truth')
+
+  const replayed = replayToScene(state, 3)
+
+  assert.deepEqual(replayed.pins, state.pins)
+  assert.equal(replayed.suspicion, state.suspicion)
+  assert.equal(replayed.truthPressure, state.truthPressure)
+  assert.deepEqual(replayed.choices, state.choices)
+})
+
 test('장면 재생은 손상된 저장 이력을 안전하게 거부한다', () => {
   const state = play(['truth', 'lie', 'evade'])
   const forged = { ...state, choices: state.choices.map((choice, index) => index === 1 ? { ...choice, sceneId: scenes[0].id } : choice) }

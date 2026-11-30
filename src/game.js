@@ -352,10 +352,12 @@ function replayToSceneUnsafe(state, sceneIndex) {
   if (!isSafelyValidSavedState(state) || !Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return null
   if (sceneIndex > state.sceneIndex) return null
   let next = { ...createInitialState(), phase: 'playing' }
-  for (const choice of state.choices.slice(0, sceneIndex)) next = applyChoice(next, choice.choice)
-  for (const pin of state.pins) {
-    const clueIndex = state.evidence.findIndex((clue) => clue.id === pin.clueId)
-    if (pin.sceneIndex <= sceneIndex && clueIndex >= 0 && clueIndex < sceneIndex) next = pinContradiction(next, pin.clueId, pin.testimonyId)
+  for (const choice of state.choices.slice(0, sceneIndex)) {
+    next = applyChoice(next, choice.choice)
+    for (const pin of state.pins) {
+      const clueIndex = state.evidence.findIndex((clue) => clue.id === pin.clueId)
+      if (pin.sceneIndex === next.sceneIndex && clueIndex >= 0 && clueIndex < next.sceneIndex) next = pinContradiction(next, pin.clueId, pin.testimonyId)
+    }
   }
   return next
 }

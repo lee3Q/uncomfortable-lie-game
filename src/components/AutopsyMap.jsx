@@ -5,6 +5,7 @@ const HEIGHT = 310
 const SCENE_COUNT = 36
 const MAX_INPUT_ITEMS = 256
 const MAX_CHOICES_PER_ACT = 6
+const MAX_DISPLAY_TEXT = 160
 const actX = (act) => 58 + ((act - 1) * 128)
 const lieY = (sceneIndex) => 116 + ((sceneIndex % 6) * 25)
 const pinY = (sceneIndex) => 268 - ((sceneIndex % 6) * 20)
@@ -47,6 +48,10 @@ function safeCount(value) {
   return Number.isFinite(value) && value >= 0 ? Math.min(MAX_CHOICES_PER_ACT, Math.floor(value)) : 0
 }
 
+function displayText(value, fallback = '') {
+  return typeof value === 'string' ? value.slice(0, MAX_DISPLAY_TEXT) : fallback
+}
+
 function normalizeBranches(value) {
   return objectList(value).slice(0, 6).map((branch, index) => {
     const truth = readField(branch, 'truth')
@@ -68,7 +73,7 @@ function normalizeLieNodes(value) {
         id: typeof id === 'string' ? id : `lie-${sceneIndex}-${index}`,
         sceneIndex,
         act: Math.floor(sceneIndex / 6) + 1,
-        line: typeof line === 'string' ? line : '',
+        line: displayText(line),
         selfContradiction: selfContradiction === true,
       }
     })
@@ -88,7 +93,7 @@ function normalizePinNodes(value) {
         clueId: typeof clueId === 'string' ? clueId : `pin-${sceneIndex}-${index}`,
         sceneIndex,
         correct: correct === true,
-        label: typeof label === 'string' ? label : '기록되지 않은 단서',
+        label: displayText(label, '기록되지 않은 단서'),
       }
     })
     .filter(Boolean)
@@ -105,7 +110,7 @@ function normalizeReplayPoints(value) {
       return {
         sceneId: typeof sceneId === 'string' ? sceneId : `scene-${sceneIndex}-${index}`,
         sceneIndex,
-        label: typeof label === 'string' ? label : `SCENE ${String(sceneIndex + 1).padStart(2, '0')} 다시 보기`,
+        label: displayText(label, `SCENE ${String(sceneIndex + 1).padStart(2, '0')} 다시 보기`),
       }
     })
     .filter(Boolean)

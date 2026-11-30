@@ -304,6 +304,19 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(container.querySelectorAll('.replay-point')).toHaveLength(1)
   })
 
+  it('해부 지도의 외부 문장 길이를 SVG 표시 상한 안에서 제한한다', () => {
+    const hugeText = '기록 '.repeat(5000)
+    const { container } = render(<AutopsyMap autopsy={{
+      lieNodes: [{ sceneIndex: 4, id: 'long-lie', line: hugeText }],
+      pinNodes: [{ sceneIndex: 4, clueId: 'long-pin', label: hugeText, correct: true }],
+      replayPoints: [{ sceneIndex: 4, sceneId: 'long-scene', label: hugeText }],
+    }} onJump={() => {}} />)
+
+    const titles = [...container.querySelectorAll('svg title')].map((title) => title.textContent)
+    expect(titles.every((title) => title.length <= 220)).toBe(true)
+    expect(container.querySelector('.replay-point').textContent.length).toBeLessThanOrEqual(170)
+  })
+
   it('비정상적으로 큰 해부 배열은 제한된 입력만 읽는다', () => {
     let propertyReads = 0
     const huge = new Proxy([{ sceneIndex: 4, id: 'first', clueId: 'first', sceneId: 'first', line: '기록', label: '단서' }], {
