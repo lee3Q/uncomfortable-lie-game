@@ -175,11 +175,33 @@ test('저장소 quota 오류와 내부 필드 변조는 게임을 중단시키�
   assert.equal(loadState(storage), null)
 })
 
+test('저장 슬롯의 타임스탬프는 유효한 날짜여야 한다', () => {
+  const storage = memoryStorage()
+  const state = play(['truth'])
+  assert.equal(saveState(state, storage), true)
+  const invalid = JSON.parse(storage.getItem(SAVE_KEY))
+  invalid.savedAt = 'definitely-not-a-date'
+  storage.setItem(SAVE_KEY, JSON.stringify(invalid))
+  storage.setItem(`${SAVE_KEY}-backup`, JSON.stringify(invalid))
+  assert.equal(loadState(storage), null)
+})
+
 test('문맥 단서는 모순 핀으로 저장할 수 없다', () => {
   const state = play(['truth'])
   const clue = state.evidence[0]
   const npc = state.testimonies.find((item) => item.type === 'npc')
   assert.equal(pinContradiction(state, clue.id, npc.id), state)
+})
+
+test('모순 핀은 현재 진행 중인 정본 단서만 변경한다', () => {
+  const state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+  const forged = { ...state, evidence: [...state.evidence, { ...clue, id: 'forged-clue', targetTestimonyId: target.id }] }
+  assert.equal(pinContradiction(forged, 'forged-clue', target.id), forged)
+
+  const completed = play(Array(36).fill('truth'))
+  assert.equal(pinContradiction(completed, clue.id, target.id), completed)
 })
 
 test('외부 선택과 장면 인자는 현재 그래프 경계를 벗어나지 못한다', () => {

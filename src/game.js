@@ -113,6 +113,7 @@ function makeScene(row, actIndex, sceneIndex, act) {
 export const scenes = acts.flatMap((act, actIndex) => act.rows.map((row, sceneIndex) => makeScene(row, actIndex, sceneIndex, act)))
 export const rounds = scenes
 export const sceneMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(scenes.map((scene) => [scene.id, scene]))))
+const clueMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(scenes.map((scene) => [scene.clue.id, scene.clue]))))
 
 export const endings = {
   clear: { key: 'clear', title: '기록된 진실', tone: 'good', text: '너는 모든 사실을 소유하지 못했지만, 확인할 수 있는 것과 감당해야 할 것을 구분했다. 누군가의 신뢰는 완벽한 대답보다 정확한 기록에서 시작된다.' },
@@ -226,10 +227,12 @@ export function applyChoice(state, choice, scene = getScene(state)) {
 }
 
 export function pinContradiction(state, clueId, testimonyId) {
-  if (!isRecord(state) || !Array.isArray(state.evidence) || !Array.isArray(state.testimonies) || !Array.isArray(state.pins)) return state
+  if (!isRecord(state) || state.phase !== 'playing' || !Array.isArray(state.evidence) || !Array.isArray(state.testimonies) || !Array.isArray(state.pins)) return state
   const clue = state.evidence.find((item) => item.id === clueId)
   const testimony = state.testimonies.find((item) => item.id === testimonyId)
-  if (!clue || !clue.targetTestimonyId || testimony?.type !== 'npc' || state.pins.some((pin) => pin.clueId === clueId)) return state
+  const canonicalClue = Object.hasOwn(clueMap, clueId) ? clueMap[clueId] : null
+  const clueIndex = canonicalClue ? scenes.findIndex((scene) => scene.clue.id === clueId) : -1
+  if (!clue || !canonicalClue || clueIndex < 0 || clueIndex >= state.sceneIndex || JSON.stringify(clue) !== JSON.stringify(canonicalClue) || !clue.targetTestimonyId || testimony?.type !== 'npc' || state.pins.some((pin) => pin.clueId === clueId)) return state
   const correct = clue.targetTestimonyId === testimonyId
   return {
     ...state,
@@ -296,7 +299,7 @@ function isValidSavedState(parsed) {
     'selfContradictions', 'truthCount', 'lieCount', 'evadeCount', 'lateTruthCount', 'savedAt',
   ])
   if (Object.keys(parsed).some((field) => !savedFields.has(field))) return false
-  if (parsed.savedAt !== null && typeof parsed.savedAt !== 'string') return false
+  if (parsed.savedAt !== null && (typeof parsed.savedAt !== 'string' || !Number.isFinite(Date.parse(parsed.savedAt)))) return false
   if (!Array.isArray(parsed.choices) || parsed.choices.length !== parsed.sceneIndex) return false
   if (!Array.isArray(parsed.testimonies) || parsed.testimonies.length !== parsed.sceneIndex * 2) return false
   if (!Array.isArray(parsed.evidence) || parsed.evidence.length !== parsed.sceneIndex) return false
@@ -434,4 +437,3 @@ export function clearSavedState(storage = getStorage()) {
 }
 
 export const choiceText = choiceLabels
-

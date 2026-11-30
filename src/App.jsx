@@ -101,7 +101,7 @@ function Tutorial({ onBegin, onBack }) {
   )
 }
 
-function TopBar({ state, onReset, onOpenLedger, onOpenBoard, onSave, notice }) {
+function TopBar({ onReset, onOpenLedger, onOpenBoard, onSave, notice }) {
   return (
     <header className="topbar">
       <div><span className="brand">불편한 거짓말</span><span className="case-id">CASE 06 / 오프라인 기록</span></div>
@@ -221,7 +221,7 @@ function Game({ state, setState, onReset, onSave, notice, setNotice }) {
   const cross = scene.crossExamines && state.choices.find((item) => item.sceneId === scene.crossExamines)
   return (
     <main className="shell game-shell">
-      <TopBar state={state} onReset={onReset} onOpenLedger={() => setPanel('ledger')} onOpenBoard={() => setPanel('board')} onSave={onSave} notice={notice} />
+      <TopBar onReset={onReset} onOpenLedger={() => setPanel('ledger')} onOpenBoard={() => setPanel('board')} onSave={onSave} notice={notice} />
       <div className="progress-line"><span style={{ width: `${(state.sceneIndex / scenes.length) * 100}%` }} /></div>
       <div className="game-grid">
         <Axes state={state} />
@@ -279,4 +279,3 @@ export default function App() {
   if (screen === 'result' || state.phase === 'result') return <div className="app"><Result state={state} onReplay={replay} onReset={reset} onOpenLedger={() => setResultLedger(true)} /></div>
   return <div className="app"><Game state={state} setState={setState} onReset={reset} onSave={save} notice={notice} setNotice={setNotice} /></div>
 }
-
