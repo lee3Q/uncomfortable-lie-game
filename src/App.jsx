@@ -13,6 +13,52 @@ import {
 } from './game'
 
 const keys = { truth: '1', lie: '2', evade: '3' }
+const focusableSelector = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+function useDialogFocus(dialogRef, closeRef, onClose) {
+  const onCloseRef = useRef(onClose)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    const previousFocus = document.activeElement
+    closeRef.current?.focus()
+    const dialog = dialogRef.current
+    if (!dialog) return undefined
+
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onCloseRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const focusable = [...dialog.querySelectorAll(focusableSelector)]
+      if (focusable.length === 0) {
+        event.preventDefault()
+        return
+      }
+      const first = focusable[0]
+      const last = focusable.at(-1)
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    dialog.addEventListener('keydown', onKeyDown)
+    return () => {
+      dialog.removeEventListener('keydown', onKeyDown)
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus()
+    }
+  }, [closeRef, dialogRef])
+}
 
 function Meter({ label, value, tone, hint }) {
   return (
@@ -86,11 +132,12 @@ function Axes({ state }) {
 
 function Ledger({ state, scene, onClose }) {
   const closeRef = useRef(null)
-  useEffect(() => { closeRef.current?.focus() }, [])
+  const dialogRef = useRef(null)
+  useDialogFocus(dialogRef, closeRef, onClose)
   const items = state.testimonies.slice().reverse()
   return (
     <div className="overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="ledger-title">
+      <aside ref={dialogRef} className="drawer" role="dialog" aria-modal="true" aria-labelledby="ledger-title">
         <div className="drawer-head"><div><div className="eyebrow">L · STATEMENT LEDGER</div><h2 id="ledger-title">진술 수첩</h2></div><button ref={closeRef} className="close-button" onClick={onClose} aria-label="진술 수첩 닫기">Esc</button></div>
         <p className="drawer-intro">네가 말한 문장과 상대의 질문은 같은 무게로 남는다. 대질은 이 기록을 다시 읽는다.</p>
         <div className="ledger-list">
@@ -105,17 +152,18 @@ function Ledger({ state, scene, onClose }) {
 
 function EvidenceBoard({ state, selectedClueId, setSelectedClueId, onPin, onClose, feedback }) {
   const closeRef = useRef(null)
-  useEffect(() => { closeRef.current?.focus() }, [])
+  const dialogRef = useRef(null)
+  useDialogFocus(dialogRef, closeRef, onClose)
   const selected = state.evidence.find((item) => item.id === selectedClueId) || state.evidence.at(-1)
   const npcLines = state.testimonies.filter((item) => item.type === 'npc').slice().reverse()
   return (
     <div className="overlay" role="presentation" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <aside className="drawer board-drawer" role="dialog" aria-modal="true" aria-labelledby="board-title">
+      <aside ref={dialogRef} className="drawer board-drawer" role="dialog" aria-modal="true" aria-labelledby="board-title">
         <div className="drawer-head"><div><div className="eyebrow">E · CLUE / CONTRADICTION BOARD</div><h2 id="board-title">단서·모순 보드</h2></div><button ref={closeRef} className="close-button" onClick={onClose} aria-label="단서 보드 닫기">Esc</button></div>
         <p className="drawer-intro">단서를 먼저 고른 뒤, 균열이 생긴 질문에 <strong>핀 꽂기</strong>를 눌러 연결한다.</p>
         <div className="board-layout">
           <section><h3>현장 단서 <span>{state.evidence.length}</span></h3><div className="clue-list">{state.evidence.slice().reverse().map((clue) => <button key={clue.id} className={`clue-card ${selected?.id === clue.id ? 'active' : ''}`} onClick={() => setSelectedClueId(clue.id)}><span>{clue.label}</span><b>{clue.body}</b>{state.pins.some((pin) => pin.clueId === clue.id) && <i>핀 완료</i>}</button>)}</div></section>
-          <section><h3>기록된 질문 <span>{npcLines.length}</span></h3><div className="target-list">{npcLines.map((line) => <article className="target-card" key={line.id}><div><span>{line.speaker} · SCENE {String(line.sceneIndex + 1).padStart(2, '0')}</span><p>{line.line}</p></div><button disabled={!selected || state.pins.some((pin) => pin.clueId === selected.id)} onClick={() => onPin(selected.id, line.id)}>핀 꽂기</button></article>)}</div></section>
+          <section><h3>기록된 질문 <span>{npcLines.length}</span></h3><div className="target-list">{npcLines.map((line) => <article className="target-card" key={line.id}><div><span>{line.speaker} · SCENE {String(line.sceneIndex + 1).padStart(2, '0')}</span><p>{line.line}</p></div><button disabled={!selected?.targetTestimonyId || state.pins.some((pin) => pin.clueId === selected.id)} onClick={() => onPin(selected.id, line.id)}>핀 꽂기</button></article>)}</div></section>
         </div>
         {selected && <div className="selected-clue"><span>선택한 단서 · {selected.label}</span><p>{selected.body}</p></div>}
         {feedback && <p className={`board-feedback ${feedback.ok ? 'ok' : 'bad'}`} role="status">{feedback.text}</p>}
@@ -221,7 +269,7 @@ export default function App() {
   const hasSave = Boolean(loadState())
 
   useEffect(() => { if (state.phase !== 'start') saveState(state) }, [state])
-  const save = () => { saveState(state); setNotice('저장됨 · 이 브라우저에만 기록') ; window.setTimeout(() => setNotice(''), 2400) }
+  const save = () => { setNotice(saveState(state) ? '저장됨 · 이 브라우저에만 기록' : '저장할 수 없음 · 브라우저 저장소를 확인'); window.setTimeout(() => setNotice(''), 2400) }
   const begin = () => { const next = { ...createInitialState(), phase: 'playing' }; setState(next); setScreen('game'); saveState(next) }
   const reset = () => { clearSavedState(); setState(createInitialState()); setScreen('start'); setResultLedger(false) }
   const replay = () => { const next = { ...createInitialState(), phase: 'playing' }; setState(next); setScreen('game'); setResultLedger(false); saveState(next) }

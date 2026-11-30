@@ -219,7 +219,7 @@ export function applyChoice(state, choice, scene = getScene(state)) {
 export function pinContradiction(state, clueId, testimonyId) {
   const clue = state.evidence.find((item) => item.id === clueId)
   const testimony = state.testimonies.find((item) => item.id === testimonyId)
-  if (!clue || !testimony || state.pins.some((pin) => pin.clueId === clueId)) return state
+  if (!clue || !clue.targetTestimonyId || testimony?.type !== 'npc' || state.pins.some((pin) => pin.clueId === clueId)) return state
   const correct = clue.targetTestimonyId === testimonyId
   return {
     ...state,
@@ -261,29 +261,112 @@ export function getAutopsy(state) {
   }
 }
 
-export function saveState(state, storage = globalThis.localStorage) {
-  if (!storage) return false
-  const payload = { ...state, savedAt: new Date().toISOString() }
-  storage.setItem(SAVE_KEY, JSON.stringify(payload))
-  return true
-}
-
-export function loadState(storage = globalThis.localStorage) {
-  if (!storage) return null
+function getStorage() {
   try {
-    const raw = storage.getItem(SAVE_KEY)
-    if (!raw) return null
-    const parsed = JSON.parse(raw)
-    if (!parsed || !Array.isArray(parsed.choices) || !Number.isInteger(parsed.sceneIndex)) return null
-    const scene = sceneMap[parsed.currentSceneId] || scenes[Math.min(parsed.sceneIndex, scenes.length - 1)]
-    return { ...createInitialState(), ...parsed, currentSceneId: scene.id }
+    return globalThis.localStorage
   } catch {
     return null
   }
 }
 
-export function clearSavedState(storage = globalThis.localStorage) {
-  storage?.removeItem(SAVE_KEY)
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+function isValidSavedState(parsed) {
+  if (!isRecord(parsed) || !['start', 'playing', 'result'].includes(parsed.phase)) return false
+  if (!Number.isInteger(parsed.sceneIndex) || parsed.sceneIndex < 0 || parsed.sceneIndex > scenes.length) return false
+  if (!Array.isArray(parsed.choices) || parsed.choices.length !== parsed.sceneIndex) return false
+  if (!Array.isArray(parsed.testimonies) || parsed.testimonies.length !== parsed.sceneIndex * 2) return false
+  if (!Array.isArray(parsed.evidence) || parsed.evidence.length !== parsed.sceneIndex) return false
+  if (!Array.isArray(parsed.pins)) return false
+
+  const axisFields = ['suspicion', 'composure', 'trust', 'truthPressure']
+  if (!axisFields.every((field) => isFiniteNumber(parsed[field]) && parsed[field] >= 0 && parsed[field] <= 100)) return false
+  const countFields = ['correctPins', 'incorrectPins', 'selfContradictions', 'truthCount', 'lieCount', 'evadeCount', 'lateTruthCount']
+  if (!countFields.every((field) => Number.isInteger(parsed[field]) && parsed[field] >= 0)) return false
+  if (parsed.correctPins + parsed.incorrectPins !== parsed.pins.length) return false
+  if (parsed.truthCount + parsed.lieCount + parsed.evadeCount !== parsed.choices.length) return false
+  if (parsed.lateTruthCount > parsed.truthCount || parsed.selfContradictions > parsed.choices.length) return false
+
+  const choiceRecordsValid = parsed.choices.every((item) => {
+    const scene = isRecord(item) ? sceneMap[item.sceneId] : null
+    return Boolean(scene) && item.sceneIndex === scene.index && ['truth', 'lie', 'evade'].includes(item.choice) && typeof item.selfContradiction === 'boolean'
+  })
+  if (!choiceRecordsValid) return false
+
+  const testimonyIds = new Set()
+  const testimonyRecordsValid = parsed.testimonies.every((item) => {
+    if (!isRecord(item) || testimonyIds.has(item.id)) return false
+    const scene = sceneMap[item.sceneId]
+    const expectedId = item.type === 'npc' ? scene?.npcLineId : item.type === 'player' ? `${item.sceneId}-player` : null
+    if (!scene || item.sceneIndex !== scene.index || item.id !== expectedId || typeof item.speaker !== 'string' || typeof item.line !== 'string') return false
+    if (item.type === 'player' && (!['truth', 'lie', 'evade'].includes(item.choice) || !isRecord(item.tell) || !isFiniteNumber(item.tell.hesitation) || typeof item.tell.gaze !== 'string' || typeof item.tell.wording !== 'string')) return false
+    testimonyIds.add(item.id)
+    return true
+  })
+  if (!testimonyRecordsValid) return false
+
+  const evidenceIds = new Set()
+  const evidenceRecordsValid = parsed.evidence.every((item) => {
+    if (!isRecord(item) || evidenceIds.has(item.id) || typeof item.id !== 'string' || typeof item.label !== 'string' || typeof item.body !== 'string') return false
+    const scene = scenes.find((candidate) => candidate.clue.id === item.id)
+    if (!scene || item.targetTestimonyId !== scene.clue.targetTestimonyId || !['context', 'contradiction'].includes(item.accuracy)) return false
+    evidenceIds.add(item.id)
+    return true
+  })
+  if (!evidenceRecordsValid) return false
+
+  const pinRecordsValid = parsed.pins.every((item) => {
+    if (!isRecord(item) || !evidenceIds.has(item.clueId) || !testimonyIds.has(item.testimonyId) || typeof item.correct !== 'boolean') return false
+    const clue = parsed.evidence.find((candidate) => candidate.id === item.clueId)
+    return clue.accuracy === 'contradiction' && item.correct === (clue.targetTestimonyId === item.testimonyId)
+  })
+  if (!pinRecordsValid) return false
+  if (parsed.pins.filter((pin) => pin.correct).length !== parsed.correctPins || parsed.pins.filter((pin) => !pin.correct).length !== parsed.incorrectPins) return false
+
+  if (parsed.phase === 'start' || parsed.phase === 'playing') {
+    const scene = sceneMap[parsed.currentSceneId]
+    return Boolean(scene) && scene.index === parsed.sceneIndex
+  }
+  return parsed.sceneIndex === scenes.length && parsed.currentSceneId === null
+}
+
+export function saveState(state, storage = getStorage()) {
+  if (!storage) return false
+  try {
+    const payload = { ...state, savedAt: new Date().toISOString() }
+    storage.setItem(SAVE_KEY, JSON.stringify(payload))
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function loadState(storage = getStorage()) {
+  if (!storage) return null
+  try {
+    const raw = storage.getItem(SAVE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!isValidSavedState(parsed)) return null
+    return { ...createInitialState(), ...parsed }
+  } catch {
+    return null
+  }
+}
+
+export function clearSavedState(storage = getStorage()) {
+  try {
+    storage?.removeItem(SAVE_KEY)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export const choiceText = choiceLabels

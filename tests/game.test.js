@@ -154,3 +154,23 @@ test('불완전하거나 손상된 저장 데이터는 새 게임으로 안전�
   storage.setItem('uncomfortable-lie-game-save-v3', JSON.stringify({ sceneIndex: 2 }))
   assert.equal(loadState(storage), null)
 })
+
+test('저장소 quota 오류와 내부 필드 변조는 게임을 중단시키지 않는다', () => {
+  const quotaStorage = { setItem: () => { throw new Error('quota exceeded') } }
+  assert.equal(saveState(createInitialState(), quotaStorage), false)
+
+  const storage = memoryStorage()
+  const state = play(['truth', 'lie'])
+  assert.equal(saveState(state, storage), true)
+  const corrupted = JSON.parse(storage.getItem('uncomfortable-lie-game-save-v3'))
+  corrupted.suspicion = 'high'
+  storage.setItem('uncomfortable-lie-game-save-v3', JSON.stringify(corrupted))
+  assert.equal(loadState(storage), null)
+})
+
+test('문맥 단서는 모순 핀으로 저장할 수 없다', () => {
+  const state = play(['truth'])
+  const clue = state.evidence[0]
+  const npc = state.testimonies.find((item) => item.type === 'npc')
+  assert.equal(pinContradiction(state, clue.id, npc.id), state)
+})
