@@ -3,6 +3,8 @@ import { useId } from 'react'
 const WIDTH = 760
 const HEIGHT = 310
 const SCENE_COUNT = 36
+const MAX_INPUT_ITEMS = 256
+const MAX_CHOICES_PER_ACT = 6
 const actX = (act) => 58 + ((act - 1) * 128)
 const lieY = (sceneIndex) => 116 + ((sceneIndex % 6) * 25)
 const pinY = (sceneIndex) => 268 - ((sceneIndex % 6) * 20)
@@ -16,7 +18,14 @@ function activateOnKey(event, action) {
 
 function objectList(value) {
   try {
-    return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []
+    if (!Array.isArray(value)) return []
+    const list = []
+    const limit = Math.min(value.length, MAX_INPUT_ITEMS)
+    for (let index = 0; index < limit; index += 1) {
+      const item = value[index]
+      if (item && typeof item === 'object') list.push(item)
+    }
+    return list
   } catch {
     return []
   }
@@ -35,7 +44,7 @@ function validSceneIndex(value) {
 }
 
 function safeCount(value) {
-  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
+  return Number.isFinite(value) && value >= 0 ? Math.min(MAX_CHOICES_PER_ACT, Math.floor(value)) : 0
 }
 
 function normalizeBranches(value) {
@@ -49,7 +58,6 @@ function normalizeBranches(value) {
 
 function normalizeLieNodes(value) {
   return objectList(value)
-    .slice(0, SCENE_COUNT)
     .map((node, index) => {
       const sceneIndex = readField(node, 'sceneIndex')
       if (!validSceneIndex(sceneIndex)) return null
@@ -65,11 +73,11 @@ function normalizeLieNodes(value) {
       }
     })
     .filter(Boolean)
+    .slice(0, SCENE_COUNT)
 }
 
 function normalizePinNodes(value) {
   return objectList(value)
-    .slice(0, SCENE_COUNT)
     .map((pin, index) => {
       const sceneIndex = readField(pin, 'sceneIndex')
       if (!validSceneIndex(sceneIndex)) return null
@@ -84,11 +92,11 @@ function normalizePinNodes(value) {
       }
     })
     .filter(Boolean)
+    .slice(0, SCENE_COUNT)
 }
 
 function normalizeReplayPoints(value) {
   return objectList(value)
-    .slice(0, SCENE_COUNT)
     .map((point, index) => {
       const sceneIndex = readField(point, 'sceneIndex')
       if (!validSceneIndex(sceneIndex)) return null
@@ -101,6 +109,7 @@ function normalizeReplayPoints(value) {
       }
     })
     .filter(Boolean)
+    .slice(0, SCENE_COUNT)
 }
 
 function ActNode({ branch, index }) {

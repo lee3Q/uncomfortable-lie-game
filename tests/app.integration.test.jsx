@@ -286,6 +286,46 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(container.querySelectorAll('.replay-point')).toHaveLength(36)
   })
 
+  it('무효 항목이 앞에 쌓여도 유효한 해부 기록을 화면 상한 안에서 보존한다', () => {
+    const validLie = { sceneIndex: 4, id: 'valid-lie', line: '기록' }
+    const validPin = { sceneIndex: 4, clueId: 'valid-pin', label: '단서' }
+    const validReplay = { sceneIndex: 4, sceneId: 'valid-scene', label: '다시 보기' }
+    const autopsy = {
+      actBranches: [{ truth: 0, lie: 1, evade: 0 }],
+      lieNodes: [...Array.from({ length: 40 }, () => ({ sceneIndex: -1 })), validLie],
+      pinNodes: [...Array.from({ length: 40 }, () => ({ sceneIndex: 99 })), validPin],
+      replayPoints: [...Array.from({ length: 40 }, () => ({ sceneIndex: NaN })), validReplay],
+    }
+
+    const { container } = render(<AutopsyMap autopsy={autopsy} onJump={() => {}} />)
+
+    expect(container.querySelectorAll('.autopsy-lie-node')).toHaveLength(1)
+    expect(container.querySelectorAll('.autopsy-pin-node')).toHaveLength(1)
+    expect(container.querySelectorAll('.replay-point')).toHaveLength(1)
+  })
+
+  it('비정상적으로 큰 해부 배열은 제한된 입력만 읽는다', () => {
+    let propertyReads = 0
+    const huge = new Proxy([{ sceneIndex: 4, id: 'first', clueId: 'first', sceneId: 'first', line: '기록', label: '단서' }], {
+      get(target, property, receiver) {
+        propertyReads += 1
+        if (property === 'length') return 1_000_000
+        return Reflect.get(target, property, receiver)
+      },
+    })
+
+    const { container } = render(<AutopsyMap autopsy={{ actBranches: huge, lieNodes: huge, pinNodes: huge, replayPoints: huge }} onJump={() => {}} />)
+
+    expect(container.querySelectorAll('.autopsy-lie-node')).toHaveLength(1)
+    expect(propertyReads).toBeLessThan(1_100)
+  })
+
+  it('해부 지도 분기 수는 한 막의 여섯 선택을 넘겨 표시하지 않는다', () => {
+    const { container } = render(<AutopsyMap autopsy={{ actBranches: [{ truth: 0, lie: Number.MAX_VALUE, evade: 0 }] }} onJump={() => {}} />)
+
+    expect(container.querySelector('.autopsy-act-count').textContent).toBe('6/6')
+  })
+
   it('단서 보드의 연속 핀 입력은 첫 번째 핀을 잃지 않는다', () => {
     render(<App />)
     clickButton(/심문실 들어가기/)
