@@ -1,25 +1,156 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { applyChoice, getEnding, initialState, rounds } from '../src/game.js'
+import {
+  applyChoice,
+  createInitialState,
+  getEnding,
+  getScene,
+  loadState,
+  pinContradiction,
+  saveState,
+  sceneMap,
+  scenes,
+} from '../src/game.js'
 
-test('게임은 7개의 서로 다른 라운드를 제공한다', () => {
-  assert.equal(rounds.length, 7)
-  assert.equal(new Set(rounds.map((round) => round.prompt)).size, 7)
-  assert.ok(rounds.every((round) => round.truth && round.lie && round.evade && round.cue))
+const memoryStorage = () => {
+  const values = new Map()
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  }
+}
+
+function play(sequence, pinAll = false) {
+  let state = { ...createInitialState(), phase: 'playing' }
+  for (const choice of sequence) {
+    const scene = getScene(state)
+    assert.ok(scene, `씬 ${state.sceneIndex + 1}이 존재해야 한다`)
+    state = applyChoice(state, choice, scene)
+    if (pinAll && state.evidence.at(-1)?.targetTestimonyId) {
+      const clue = state.evidence.at(-1)
+      state = pinContradiction(state, clue.id, clue.targetTestimonyId)
+    }
+  }
+  return state
+}
+
+test('6막 36씬 그래프는 중복 ID나 막힌 노드 없이 끝까지 연결된다', () => {
+  assert.equal(scenes.length, 36)
+  assert.equal(new Set(scenes.map((scene) => scene.id)).size, scenes.length)
+  assert.ok(scenes.every((scene) => scene.choices.length === 3))
+  assert.ok(scenes.slice(0, -1).every((scene) => scene.nextId && sceneMap[scene.nextId]))
+  assert.equal(scenes.at(-1).nextId, null)
+
+  const visited = []
+  let scene = scenes[0]
+  while (scene) {
+    visited.push(scene.id)
+    scene = scene.nextId ? sceneMap[scene.nextId] : null
+  }
+  assert.deepEqual(visited, scenes.map((item) => item.id))
 })
 
-test('선택은 의심·불안·관계 상태와 선택 기록을 변경한다', () => {
-  const next = applyChoice(initialState, 'truth', rounds[0])
-  assert.equal(next.round, 1)
-  assert.deepEqual(next.choices, [{ round: 1, choice: 'truth' }])
-  assert.ok(next.suspicion < initialState.suspicion)
-  assert.ok(next.relationship > initialState.relationship)
-  assert.ok(next.anxiety > initialState.anxiety)
+test('모든 씬은 진실·거짓말·회피와 반응 단서를 제공한다', () => {
+  assert.ok(scenes.every((scene) => scene.prompt && scene.clue.body))
+  assert.ok(scenes.every((scene) => scene.choices.map((choice) => choice.id).join(',') === 'truth,lie,evade'))
+  assert.equal(new Set(scenes.map((scene) => scene.prompt)).size, scenes.length)
 })
 
-test('극단적인 상태는 서로 다른 복수 엔딩으로 분기된다', () => {
-  assert.equal(getEnding({ suspicion: 90, anxiety: 20, relationship: 40 }).key, 'exposed')
-  assert.equal(getEnding({ suspicion: 10, anxiety: 20, relationship: 90 }).key, 'trust')
-  assert.equal(getEnding({ suspicion: 45, anxiety: 80, relationship: 50 }).key, 'collapse')
-  assert.equal(getEnding({ suspicion: 45, anxiety: 40, relationship: 50 }).key, 'open')
+test('선택은 네 심리 축, 진술 수첩, 미세 반응을 함께 갱신한다', () => {
+  const state = { ...createInitialState(), phase: 'playing' }
+  const next = applyChoice(state, 'truth', scenes[0])
+  assert.equal(next.sceneIndex, 1)
+  assert.equal(next.choices[0].choice, 'truth')
+  assert.equal(next.testimonies.length, 2)
+  assert.equal(next.testimonies[1].type, 'player')
+  assert.equal(next.testimonies[1].tell.hesitation, 1.8)
+  assert.ok(next.suspicion < state.suspicion)
+  assert.ok(next.composure < state.composure)
+  assert.ok(next.trust > state.trust)
+  assert.ok(next.truthPressure < state.truthPressure)
+})
+
+test('단서와 증언의 정확한 연결은 압박을 낮추고 오연결은 기록된다', () => {
+  const state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+  const wrong = state.testimonies.find((item) => item.type === 'npc' && item.id !== target.id)
+
+  const incorrect = pinContradiction(state, clue.id, wrong.id)
+  assert.equal(incorrect.incorrectPins, 1)
+  assert.equal(incorrect.pins[0].correct, false)
+  const exact = pinContradiction(state, clue.id, target.id)
+  assert.equal(exact.correctPins, 1)
+  assert.equal(exact.pins[0].correct, true)
+  assert.ok(exact.truthPressure < state.truthPressure)
+})
+
+test('여섯 결말은 실제 36씬 선택 시퀀스로 모두 도달한다', () => {
+  const allTruth = Array(36).fill('truth')
+  const allLie = Array(36).fill('lie')
+  const allEvade = Array(36).fill('evade')
+  const confession = [
+    ...Array(6).fill('lie'),
+    ...Array(6).fill('evade'),
+    'lie', 'lie', 'truth', 'evade', 'evade', 'evade',
+    ...Array(6).fill('evade'),
+    ...Array(4).fill('truth'), 'evade', 'evade',
+    ...Array(6).fill('evade'),
+  ]
+  const fracture = [
+    'lie', ...Array(5).fill('evade'),
+    ...Array(6).fill('truth'),
+    ...Array(6).fill('evade'),
+    ...Array(6).fill('truth'),
+    ...Array(12).fill('evade'),
+  ]
+  const witness = [
+    ...Array(6).fill('truth'),
+    ...Array(6).fill('lie'),
+    ...Array(6).fill('truth'),
+    ...Array(6).fill('lie'),
+    ...Array(12).fill('evade'),
+  ]
+
+  const outcomes = [
+    play(allTruth, true),
+    play(allLie),
+    play(allEvade),
+    play(confession),
+    play(fracture),
+    play(witness),
+  ].map(getEnding)
+
+  assert.deepEqual(new Set(outcomes.map((ending) => ending.key)), new Set(['clear', 'exposed', 'silence', 'confession', 'fracture', 'witness']))
+  assert.ok(outcomes.every((ending) => ending.title && ending.text))
+})
+
+test('자기모순은 두 막 뒤의 과거 진술과 다른 답을 고를 때 기록된다', () => {
+  const state = play([
+    ...Array(6).fill('truth'),
+    ...Array(6).fill('lie'),
+    ...Array(6).fill('evade'),
+    ...Array(6).fill('truth'),
+  ])
+  assert.equal(state.selfContradictions, 6)
+  assert.ok(state.choices.slice(18).every((choice) => choice.selfContradiction))
+})
+
+test('저장하고 불러온 상태는 핵심 기록과 현재 씬을 보존한다', () => {
+  const storage = memoryStorage()
+  const state = play(['truth', 'lie', 'evade'])
+  assert.equal(saveState(state, storage), true)
+  const loaded = loadState(storage)
+  assert.deepEqual({ ...loaded, savedAt: null }, state)
+  assert.equal(loaded.currentSceneId, state.currentSceneId)
+  assert.equal(loaded.choices.length, 3)
+})
+
+test('불완전하거나 손상된 저장 데이터는 새 게임으로 안전하게 대체된다', () => {
+  const storage = memoryStorage()
+  storage.setItem('uncomfortable-lie-game-save-v3', '{bad json')
+  assert.equal(loadState(storage), null)
+  storage.setItem('uncomfortable-lie-game-save-v3', JSON.stringify({ sceneIndex: 2 }))
+  assert.equal(loadState(storage), null)
 })
