@@ -1,6 +1,6 @@
 export const SAVE_KEY = 'uncomfortable-lie-game-save-v3'
 
-const choiceLabels = { truth: '진실', lie: '거짓말', evade: '회피' }
+const choiceLabels = Object.freeze({ truth: '진실', lie: '거짓말', evade: '회피' })
 
 const acts = [
   {
@@ -111,7 +111,7 @@ function makeScene(row, actIndex, sceneIndex, act) {
 
 export const scenes = acts.flatMap((act, actIndex) => act.rows.map((row, sceneIndex) => makeScene(row, actIndex, sceneIndex, act)))
 export const rounds = scenes
-export const sceneMap = Object.fromEntries(scenes.map((scene) => [scene.id, scene]))
+export const sceneMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(scenes.map((scene) => [scene.id, scene]))))
 
 export const endings = {
   clear: { key: 'clear', title: '기록된 진실', tone: 'good', text: '너는 모든 사실을 소유하지 못했지만, 확인할 수 있는 것과 감당해야 할 것을 구분했다. 누군가의 신뢰는 완벽한 대답보다 정확한 기록에서 시작된다.' },
@@ -148,11 +148,11 @@ export function createInitialState() {
 
 export const initialState = createInitialState()
 
-const deltas = {
+const deltas = Object.freeze(Object.assign(Object.create(null), {
   truth: { suspicion: -4, composure: -4, trust: 6, truthPressure: -2 },
   lie: { suspicion: 8, composure: 3, trust: -7, truthPressure: 7 },
   evade: { suspicion: 4, composure: -2, trust: -4, truthPressure: 4 },
-}
+}))
 
 const clamp = (value) => Math.max(0, Math.min(100, value))
 
@@ -166,35 +166,42 @@ function addTelltale(choice, scene) {
 }
 
 export function getScene(state) {
-  return sceneMap[state.currentSceneId] || scenes[state.sceneIndex] || null
+  if (!isRecord(state)) return null
+  const sceneById = Object.hasOwn(sceneMap, state.currentSceneId) ? sceneMap[state.currentSceneId] : null
+  if (sceneById) return sceneById
+  return Number.isInteger(state.sceneIndex) && state.sceneIndex >= 0 && state.sceneIndex < scenes.length ? scenes[state.sceneIndex] : null
 }
 
 export function applyChoice(state, choice, scene = getScene(state)) {
-  if (!scene || !deltas[choice] || state.phase === 'result') return state
+  if (!isRecord(state) || state.phase !== 'playing' || !Array.isArray(state.choices) || !Array.isArray(state.testimonies) || !Array.isArray(state.evidence)) return state
+  if (typeof choice !== 'string' || !Object.hasOwn(deltas, choice)) return state
+  const canonicalScene = isRecord(scene) && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
+  if (!canonicalScene || canonicalScene.id !== state.currentSceneId || canonicalScene.index !== state.sceneIndex) return state
   const delta = deltas[choice]
-  const previousChoice = scene.crossExamines ? state.choices.find((item) => item.sceneId === scene.crossExamines) : null
+  const previousChoice = canonicalScene.crossExamines ? state.choices.find((item) => item.sceneId === canonicalScene.crossExamines) : null
   const selfContradiction = Boolean(previousChoice && previousChoice.choice !== choice)
-  const nextId = scene.nextId
-  const nextIndex = state.sceneIndex + 1
+  const nextId = canonicalScene.nextId
+  const nextIndex = canonicalScene.index + 1
   const nextScene = nextId ? sceneMap[nextId] : null
-  const playerChoice = scene.choices.find((item) => item.id === choice)
+  const playerChoice = canonicalScene.choices.find((item) => item.id === choice)
+  if (!playerChoice) return state
   const playerTestimony = {
-    id: `${scene.id}-player`,
+    id: `${canonicalScene.id}-player`,
     type: 'player',
-    sceneId: scene.id,
-    sceneIndex: scene.index,
+    sceneId: canonicalScene.id,
+    sceneIndex: canonicalScene.index,
     speaker: '나',
     line: playerChoice.text,
     choice,
-    tell: addTelltale(choice, scene),
+    tell: addTelltale(choice, canonicalScene),
   }
   const npcTestimony = {
-    id: scene.npcLineId,
+    id: canonicalScene.npcLineId,
     type: 'npc',
-    sceneId: scene.id,
-    sceneIndex: scene.index,
-    speaker: scene.speaker,
-    line: scene.npcLine,
+    sceneId: canonicalScene.id,
+    sceneIndex: canonicalScene.index,
+    speaker: canonicalScene.speaker,
+    line: canonicalScene.npcLine,
   }
   return {
     ...state,
@@ -205,18 +212,19 @@ export function applyChoice(state, choice, scene = getScene(state)) {
     composure: clamp(state.composure + delta.composure - (selfContradiction ? 11 : 0)),
     trust: clamp(state.trust + delta.trust - (selfContradiction ? 8 : 0)),
     truthPressure: clamp(state.truthPressure + delta.truthPressure + (selfContradiction ? 9 : 0)),
-    choices: [...state.choices, { sceneId: scene.id, sceneIndex: scene.index, choice, act: scene.act, selfContradiction }],
+    choices: [...state.choices, { sceneId: canonicalScene.id, sceneIndex: canonicalScene.index, choice, act: canonicalScene.act, selfContradiction }],
     testimonies: [...state.testimonies, npcTestimony, playerTestimony],
-    evidence: [...state.evidence, scene.clue],
+    evidence: [...state.evidence, canonicalScene.clue],
     selfContradictions: state.selfContradictions + (selfContradiction ? 1 : 0),
     truthCount: state.truthCount + (choice === 'truth' ? 1 : 0),
     lieCount: state.lieCount + (choice === 'lie' ? 1 : 0),
     evadeCount: state.evadeCount + (choice === 'evade' ? 1 : 0),
-    lateTruthCount: state.lateTruthCount + (choice === 'truth' && scene.act >= 5 ? 1 : 0),
+    lateTruthCount: state.lateTruthCount + (choice === 'truth' && canonicalScene.act >= 5 ? 1 : 0),
   }
 }
 
 export function pinContradiction(state, clueId, testimonyId) {
+  if (!isRecord(state) || !Array.isArray(state.evidence) || !Array.isArray(state.testimonies) || !Array.isArray(state.pins)) return state
   const clue = state.evidence.find((item) => item.id === clueId)
   const testimony = state.testimonies.find((item) => item.id === testimonyId)
   if (!clue || !clue.targetTestimonyId || testimony?.type !== 'npc' || state.pins.some((pin) => pin.clueId === clueId)) return state
@@ -280,6 +288,13 @@ function isFiniteNumber(value) {
 function isValidSavedState(parsed) {
   if (!isRecord(parsed) || !['start', 'playing', 'result'].includes(parsed.phase)) return false
   if (!Number.isInteger(parsed.sceneIndex) || parsed.sceneIndex < 0 || parsed.sceneIndex > scenes.length) return false
+  const savedFields = new Set([
+    'phase', 'sceneIndex', 'currentSceneId', 'suspicion', 'composure', 'trust', 'truthPressure',
+    'choices', 'testimonies', 'evidence', 'pins', 'correctPins', 'incorrectPins',
+    'selfContradictions', 'truthCount', 'lieCount', 'evadeCount', 'lateTruthCount', 'savedAt',
+  ])
+  if (Object.keys(parsed).some((field) => !savedFields.has(field))) return false
+  if (parsed.savedAt !== null && typeof parsed.savedAt !== 'string') return false
   if (!Array.isArray(parsed.choices) || parsed.choices.length !== parsed.sceneIndex) return false
   if (!Array.isArray(parsed.testimonies) || parsed.testimonies.length !== parsed.sceneIndex * 2) return false
   if (!Array.isArray(parsed.evidence) || parsed.evidence.length !== parsed.sceneIndex) return false
@@ -292,48 +307,69 @@ function isValidSavedState(parsed) {
   if (parsed.correctPins + parsed.incorrectPins !== parsed.pins.length) return false
   if (parsed.truthCount + parsed.lieCount + parsed.evadeCount !== parsed.choices.length) return false
   if (parsed.lateTruthCount > parsed.truthCount || parsed.selfContradictions > parsed.choices.length) return false
+  if (parsed.phase === 'start' && parsed.sceneIndex !== 0) return false
+  if (parsed.phase === 'playing' && parsed.sceneIndex === scenes.length) return false
+  if (parsed.phase === 'result' && (parsed.sceneIndex !== scenes.length || parsed.currentSceneId !== null)) return false
+  if (parsed.phase !== 'result' && (!Object.hasOwn(sceneMap, parsed.currentSceneId) || sceneMap[parsed.currentSceneId].index !== parsed.sceneIndex)) return false
 
-  const choiceRecordsValid = parsed.choices.every((item) => {
-    const scene = isRecord(item) ? sceneMap[item.sceneId] : null
-    return Boolean(scene) && item.sceneIndex === scene.index && ['truth', 'lie', 'evade'].includes(item.choice) && typeof item.selfContradiction === 'boolean'
+  const choiceRecordsValid = parsed.choices.every((item, index) => {
+    const scene = scenes[index]
+    return isRecord(item) && scene && item.sceneId === scene.id && item.sceneIndex === scene.index && item.act === scene.act && ['truth', 'lie', 'evade'].includes(item.choice) && typeof item.selfContradiction === 'boolean'
   })
   if (!choiceRecordsValid) return false
 
   const testimonyIds = new Set()
   const testimonyRecordsValid = parsed.testimonies.every((item) => {
-    if (!isRecord(item) || testimonyIds.has(item.id)) return false
-    const scene = sceneMap[item.sceneId]
-    const expectedId = item.type === 'npc' ? scene?.npcLineId : item.type === 'player' ? `${item.sceneId}-player` : null
-    if (!scene || item.sceneIndex !== scene.index || item.id !== expectedId || typeof item.speaker !== 'string' || typeof item.line !== 'string') return false
-    if (item.type === 'player' && (!['truth', 'lie', 'evade'].includes(item.choice) || !isRecord(item.tell) || !isFiniteNumber(item.tell.hesitation) || typeof item.tell.gaze !== 'string' || typeof item.tell.wording !== 'string')) return false
+    if (!isRecord(item) || testimonyIds.has(item.id) || !Number.isInteger(item.sceneIndex) || item.sceneIndex < 0 || item.sceneIndex >= scenes.length) return false
+    const scene = scenes[item.sceneIndex]
+    const testimonyIndex = item.sceneIndex * 2 + (item.type === 'player' ? 1 : item.type === 'npc' ? 0 : -1)
+    const expected = parsed.testimonies[testimonyIndex]
+    if (expected !== item || item.sceneId !== scene.id || item.sceneIndex !== scene.index || typeof item.speaker !== 'string' || typeof item.line !== 'string') return false
+    if (item.type === 'npc') {
+      if (item.id !== scene.npcLineId || item.speaker !== scene.speaker || item.line !== scene.npcLine) return false
+    } else {
+      const choice = parsed.choices[scene.index]?.choice
+      const playerChoice = scene.choices.find((candidate) => candidate.id === choice)
+      const expectedTell = playerChoice ? addTelltale(choice, scene) : null
+      if (item.id !== `${scene.id}-player` || item.speaker !== '나' || !playerChoice || item.choice !== choice || item.line !== playerChoice.text || JSON.stringify(item.tell) !== JSON.stringify(expectedTell)) return false
+    }
     testimonyIds.add(item.id)
     return true
   })
   if (!testimonyRecordsValid) return false
 
-  const evidenceIds = new Set()
-  const evidenceRecordsValid = parsed.evidence.every((item) => {
-    if (!isRecord(item) || evidenceIds.has(item.id) || typeof item.id !== 'string' || typeof item.label !== 'string' || typeof item.body !== 'string') return false
-    const scene = scenes.find((candidate) => candidate.clue.id === item.id)
-    if (!scene || item.targetTestimonyId !== scene.clue.targetTestimonyId || !['context', 'contradiction'].includes(item.accuracy)) return false
-    evidenceIds.add(item.id)
-    return true
+  const evidenceRecordsValid = parsed.evidence.every((item, index) => {
+    const scene = scenes[index]
+    return isRecord(item) && scene && JSON.stringify(item) === JSON.stringify(scene.clue)
   })
   if (!evidenceRecordsValid) return false
 
+  const evidenceIds = new Set(parsed.evidence.map((item) => item.id))
+  const pinnedClueIds = new Set()
   const pinRecordsValid = parsed.pins.every((item) => {
-    if (!isRecord(item) || !evidenceIds.has(item.clueId) || !testimonyIds.has(item.testimonyId) || typeof item.correct !== 'boolean') return false
+    if (!isRecord(item) || pinnedClueIds.has(item.clueId) || !evidenceIds.has(item.clueId) || !testimonyIds.has(item.testimonyId) || typeof item.correct !== 'boolean') return false
     const clue = parsed.evidence.find((candidate) => candidate.id === item.clueId)
-    return clue.accuracy === 'contradiction' && item.correct === (clue.targetTestimonyId === item.testimonyId)
+    const testimony = parsed.testimonies.find((candidate) => candidate.id === item.testimonyId)
+    const valid = clue.accuracy === 'contradiction' && testimony?.type === 'npc' && item.correct === (clue.targetTestimonyId === item.testimonyId)
+    if (valid) pinnedClueIds.add(item.clueId)
+    return valid
   })
   if (!pinRecordsValid) return false
   if (parsed.pins.filter((pin) => pin.correct).length !== parsed.correctPins || parsed.pins.filter((pin) => !pin.correct).length !== parsed.incorrectPins) return false
 
-  if (parsed.phase === 'start' || parsed.phase === 'playing') {
-    const scene = sceneMap[parsed.currentSceneId]
-    return Boolean(scene) && scene.index === parsed.sceneIndex
-  }
-  return parsed.sceneIndex === scenes.length && parsed.currentSceneId === null
+  let expected = parsed.phase === 'start' ? createInitialState() : { ...createInitialState(), phase: 'playing' }
+  for (const choice of parsed.choices) expected = applyChoice(expected, choice.choice)
+  for (const pin of parsed.pins) expected = pinContradiction(expected, pin.clueId, pin.testimonyId)
+
+  const derivedFields = [
+    'phase', 'sceneIndex', 'currentSceneId', 'suspicion', 'composure', 'trust', 'truthPressure',
+    'correctPins', 'incorrectPins', 'selfContradictions', 'truthCount', 'lieCount', 'evadeCount', 'lateTruthCount',
+  ]
+  if (derivedFields.some((field) => parsed[field] !== expected[field])) return false
+  return JSON.stringify(parsed.choices) === JSON.stringify(expected.choices)
+    && JSON.stringify(parsed.testimonies) === JSON.stringify(expected.testimonies)
+    && JSON.stringify(parsed.evidence) === JSON.stringify(expected.evidence)
+    && JSON.stringify(parsed.pins) === JSON.stringify(expected.pins)
 }
 
 export function saveState(state, storage = getStorage()) {

@@ -174,3 +174,42 @@ test('문맥 단서는 모순 핀으로 저장할 수 없다', () => {
   const npc = state.testimonies.find((item) => item.type === 'npc')
   assert.equal(pinContradiction(state, clue.id, npc.id), state)
 })
+
+test('외부 선택과 장면 인자는 현재 그래프 경계를 벗어나지 못한다', () => {
+  const state = { ...createInitialState(), phase: 'playing' }
+
+  assert.equal(applyChoice(state, 'toString', scenes[0]), state)
+  assert.equal(applyChoice(state, '__proto__', scenes[0]), state)
+  assert.equal(applyChoice(state, 'truth', scenes[1]), state)
+  assert.equal(getScene({ currentSceneId: 'toString', sceneIndex: 0 }), scenes[0])
+  assert.equal(getScene({ currentSceneId: '__proto__', sceneIndex: 99 }), null)
+})
+
+test('저장 검증은 순서가 바뀌거나 중복된 기록을 유효한 진행으로 받아들이지 않는다', () => {
+  const storage = memoryStorage()
+  const state = play(['truth', 'lie', 'evade'])
+
+  const duplicateChoice = JSON.parse(JSON.stringify(state))
+  duplicateChoice.choices[1] = { ...duplicateChoice.choices[0] }
+  saveState(duplicateChoice, storage)
+  assert.equal(loadState(storage), null)
+
+  const reorderedTestimonies = JSON.parse(JSON.stringify(state))
+  ;[reorderedTestimonies.testimonies[0], reorderedTestimonies.testimonies[1]] = [reorderedTestimonies.testimonies[1], reorderedTestimonies.testimonies[0]]
+  saveState(reorderedTestimonies, storage)
+  assert.equal(loadState(storage), null)
+})
+
+test('저장 검증은 같은 단서에 두 번 꽂은 모순 핀을 거부한다', () => {
+  const storage = memoryStorage()
+  const state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+  const pinned = pinContradiction(state, clue.id, target.id)
+  const duplicatePin = JSON.parse(JSON.stringify(pinned))
+  duplicatePin.pins.push({ ...duplicatePin.pins[0] })
+  duplicatePin.correctPins += 1
+
+  saveState(duplicatePin, storage)
+  assert.equal(loadState(storage), null)
+})
