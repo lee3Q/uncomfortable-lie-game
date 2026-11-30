@@ -271,6 +271,21 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(() => render(<AutopsyMap autopsy={hostile} onJump={null} />)).not.toThrow()
   })
 
+  it('해부 지도 입력 배열은 화면 노드 수 상한을 넘기지 않는다', () => {
+    const autopsy = {
+      actBranches: [],
+      lieNodes: Array.from({ length: 100 }, (_, sceneIndex) => ({ sceneIndex: sceneIndex % 36, id: `lie-${sceneIndex}` })),
+      pinNodes: Array.from({ length: 100 }, (_, sceneIndex) => ({ sceneIndex: sceneIndex % 36, clueId: `pin-${sceneIndex}` })),
+      replayPoints: Array.from({ length: 100 }, (_, sceneIndex) => ({ sceneIndex: sceneIndex % 36, sceneId: `scene-${sceneIndex}` })),
+    }
+
+    const { container } = render(<AutopsyMap autopsy={autopsy} onJump={() => {}} />)
+
+    expect(container.querySelectorAll('.autopsy-lie-node')).toHaveLength(36)
+    expect(container.querySelectorAll('.autopsy-pin-node')).toHaveLength(36)
+    expect(container.querySelectorAll('.replay-point')).toHaveLength(36)
+  })
+
   it('단서 보드의 연속 핀 입력은 첫 번째 핀을 잃지 않는다', () => {
     render(<App />)
     clickButton(/심문실 들어가기/)

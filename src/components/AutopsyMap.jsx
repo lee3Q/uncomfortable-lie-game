@@ -49,6 +49,7 @@ function normalizeBranches(value) {
 
 function normalizeLieNodes(value) {
   return objectList(value)
+    .slice(0, SCENE_COUNT)
     .map((node, index) => {
       const sceneIndex = readField(node, 'sceneIndex')
       if (!validSceneIndex(sceneIndex)) return null
@@ -68,6 +69,7 @@ function normalizeLieNodes(value) {
 
 function normalizePinNodes(value) {
   return objectList(value)
+    .slice(0, SCENE_COUNT)
     .map((pin, index) => {
       const sceneIndex = readField(pin, 'sceneIndex')
       if (!validSceneIndex(sceneIndex)) return null
@@ -86,6 +88,7 @@ function normalizePinNodes(value) {
 
 function normalizeReplayPoints(value) {
   return objectList(value)
+    .slice(0, SCENE_COUNT)
     .map((point, index) => {
       const sceneIndex = readField(point, 'sceneIndex')
       if (!validSceneIndex(sceneIndex)) return null

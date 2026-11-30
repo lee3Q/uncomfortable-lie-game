@@ -1,5 +1,6 @@
 export const SAVE_KEY = 'uncomfortable-lie-game-save-v3'
 const BACKUP_SAVE_KEY = `${SAVE_KEY}-backup`
+const MAX_SAVE_LENGTH = 128 * 1024
 
 const choiceLabels = Object.freeze({ truth: '진실', lie: '거짓말', evade: '회피' })
 
@@ -347,7 +348,7 @@ export function pinContradiction(state, clueId, testimonyId) {
   }
 }
 
-export function replayToScene(state, sceneIndex) {
+function replayToSceneUnsafe(state, sceneIndex) {
   if (!isSafelyValidSavedState(state) || !Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return null
   if (sceneIndex > state.sceneIndex) return null
   let next = { ...createInitialState(), phase: 'playing' }
@@ -357,6 +358,14 @@ export function replayToScene(state, sceneIndex) {
     if (pin.sceneIndex <= sceneIndex && clueIndex >= 0 && clueIndex < sceneIndex) next = pinContradiction(next, pin.clueId, pin.testimonyId)
   }
   return next
+}
+
+export function replayToScene(state, sceneIndex) {
+  try {
+    return replayToSceneUnsafe(state, sceneIndex)
+  } catch {
+    return null
+  }
 }
 
 function getEndingUnsafe(state) {
@@ -377,7 +386,7 @@ export function getEnding(state) {
   }
 }
 
-export function getAutopsy(state) {
+function getAutopsyUnsafe(state) {
   if (!isSafelyValidSavedState(state)) state = createInitialState()
   const ending = getEndingUnsafe(state)
   const choiceTotal = state.choices.length || 1
@@ -433,6 +442,14 @@ export function getAutopsy(state) {
       { label: '회피를 선택한 횟수', value: state.evadeCount, tone: 'warn' },
       { label: '정확히 핀 모순', value: state.correctPins, tone: 'blue' },
     ],
+  }
+}
+
+export function getAutopsy(state) {
+  try {
+    return getAutopsyUnsafe(state)
+  } catch {
+    return getAutopsyUnsafe(createInitialState())
   }
 }
 
@@ -724,7 +741,7 @@ function readRawState(storage, key) {
 
 function parseSavedState(raw) {
   try {
-    if (!raw) return null
+    if (!raw || raw.length > MAX_SAVE_LENGTH) return null
     const parsed = normalizeSavedState(JSON.parse(raw))
     return isValidSavedState(parsed) ? parsed : null
   } catch {
@@ -787,6 +804,7 @@ export function saveState(state, storage = getStorage()) {
     const recoverySerialized = previousPrimary || previousBackup
     const payload = { ...state, savedAt: new Date().toISOString() }
     const serialized = JSON.stringify(payload)
+    if (serialized.length > MAX_SAVE_LENGTH) return false
     if (!writeVerifiedState(storage, SAVE_KEY, serialized)) {
       restorePrimaryFromBackup(storage, recoverySerialized)
       return false

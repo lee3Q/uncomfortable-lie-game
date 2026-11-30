@@ -263,6 +263,30 @@ test('불완전하거나 손상된 저장 데이터는 새 게임으로 안전�
   assert.equal(loadState(storage), null)
 })
 
+test('저장 경계는 과도하게 큰 원시 슬롯을 파싱하지 않는다', () => {
+  const storage = memoryStorage()
+  const oversized = 'x'.repeat(128 * 1024 + 1)
+  storage.setItem(SAVE_KEY, oversized)
+  storage.setItem(`${SAVE_KEY}-backup`, oversized)
+
+  assert.equal(loadState(storage), null)
+})
+
+test('저장 경계는 과도하게 큰 직렬화 결과를 기록하지 않는다', () => {
+  const storage = memoryStorage()
+  const state = play(['truth'])
+  const originalToISOString = Date.prototype.toISOString
+  Date.prototype.toISOString = () => 'x'.repeat(128 * 1024)
+
+  try {
+    assert.equal(saveState(state, storage), false)
+    assert.equal(storage.getItem(SAVE_KEY), null)
+    assert.equal(storage.getItem(`${SAVE_KEY}-backup`), null)
+  } finally {
+    Date.prototype.toISOString = originalToISOString
+  }
+})
+
 test('저장소 quota 오류와 내부 필드 변조는 게임을 중단시키지 않는다', () => {
   const quotaStorage = { setItem: () => { throw new Error('quota exceeded') } }
   assert.equal(saveState(createInitialState(), quotaStorage), false)
