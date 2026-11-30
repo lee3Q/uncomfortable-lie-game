@@ -181,8 +181,36 @@ test('외부 선택과 장면 인자는 현재 그래프 경계를 벗어나지 
   assert.equal(applyChoice(state, 'toString', scenes[0]), state)
   assert.equal(applyChoice(state, '__proto__', scenes[0]), state)
   assert.equal(applyChoice(state, 'truth', scenes[1]), state)
-  assert.equal(getScene({ currentSceneId: 'toString', sceneIndex: 0 }), scenes[0])
+  assert.equal(getScene({ currentSceneId: 'toString', sceneIndex: 0 }), null)
+  assert.equal(getScene({ currentSceneId: scenes[1].id, sceneIndex: 0 }), null)
   assert.equal(getScene({ currentSceneId: '__proto__', sceneIndex: 99 }), null)
+})
+
+test('복원 불가능한 상태는 저장 성공으로 보고하지 않는다', () => {
+  const storage = memoryStorage()
+  const state = { ...createInitialState(), phase: 'playing' }
+
+  assert.equal(saveState(state, storage), true)
+  assert.equal(saveState({ ...state, choices: [{ sceneId: 'forged' }] }, storage), false)
+  const loaded = loadState(storage)
+  assert.deepEqual({ ...loaded, savedAt: null }, { ...state, savedAt: null })
+})
+
+test('동시 플레이 스트레스에서도 상태 전이와 배열이 서로 격리된다', async () => {
+  const run = async (offset) => {
+    let state = { ...createInitialState(), phase: 'playing' }
+    for (let index = 0; index < scenes.length; index += 1) {
+      state = applyChoice(state, ['truth', 'lie', 'evade'][(index + offset) % 3], getScene(state))
+      if (index % 6 === 0) await Promise.resolve()
+    }
+    return state
+  }
+
+  const states = await Promise.all(Array.from({ length: 512 }, (_, index) => run(index)))
+  assert.ok(states.every((state) => state.phase === 'result'))
+  assert.ok(states.every((state) => state.choices.length === scenes.length && state.testimonies.length === scenes.length * 2))
+  states[0].choices[0].choice = 'tampered'
+  assert.notEqual(states[1].choices[0].choice, 'tampered')
 })
 
 test('저장 검증은 순서가 바뀌거나 중복된 기록을 유효한 진행으로 받아들이지 않는다', () => {

@@ -168,7 +168,8 @@ function addTelltale(choice, scene) {
 export function getScene(state) {
   if (!isRecord(state)) return null
   const sceneById = Object.hasOwn(sceneMap, state.currentSceneId) ? sceneMap[state.currentSceneId] : null
-  if (sceneById) return sceneById
+  if (sceneById?.index === state.sceneIndex) return sceneById
+  if (Object.hasOwn(state, 'currentSceneId')) return null
   return Number.isInteger(state.sceneIndex) && state.sceneIndex >= 0 && state.sceneIndex < scenes.length ? scenes[state.sceneIndex] : null
 }
 
@@ -373,7 +374,7 @@ function isValidSavedState(parsed) {
 }
 
 export function saveState(state, storage = getStorage()) {
-  if (!storage) return false
+  if (!storage || !isValidSavedState(state)) return false
   try {
     const payload = { ...state, savedAt: new Date().toISOString() }
     storage.setItem(SAVE_KEY, JSON.stringify(payload))
