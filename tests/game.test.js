@@ -193,6 +193,21 @@ test('대질 콜백은 위조된 과거 진술을 기록으로 사용하지 않�
   assert.equal(getCrossActCallback(forged, getScene(forged)), null)
 })
 
+test('4막 콜백의 대답은 화면 문장을 수첩·저장·재생에도 그대로 보존한다', () => {
+  const state = play(['lie', ...Array(17).fill('truth')])
+  const callback = getCrossActCallback(state, getScene(state))
+  const answered = applyChoice(state, 'lie', getScene(state))
+  const callbackChoice = callback.choices.find((choice) => choice.id === 'lie')
+
+  assert.equal(answered.testimonies.at(-1).line, callbackChoice.text)
+  assert.notEqual(answered.testimonies.at(-1).line, getScene(state).choices.find((choice) => choice.id === 'lie').text)
+
+  const storage = memoryStorage()
+  assert.equal(saveState(answered, storage), true)
+  assert.equal(loadState(storage).testimonies.at(-1).line, callbackChoice.text)
+  assert.equal(replayToScene(answered, answered.sceneIndex).testimonies.at(-1).line, callbackChoice.text)
+})
+
 test('해부 데이터는 막별 거짓말, 핀 결과, 다시 보기 지점을 보존한다', () => {
   const state = play(['lie', 'truth', 'evade', 'lie'])
   const autopsy = getAutopsy(state)
@@ -424,6 +439,27 @@ test('장면 재생은 손상된 저장 이력을 안전하게 거부한다', ()
   const forged = { ...state, choices: state.choices.map((choice, index) => index === 1 ? { ...choice, sceneId: scenes[0].id } : choice) }
 
   assert.equal(replayToScene(forged, 2), null)
+})
+
+test('장면 재생은 현재 저장 지점보다 앞선 장면을 만들어 내지 않는다', () => {
+  const state = play(['truth', 'lie', 'evade'])
+
+  assert.equal(replayToScene(state, state.sceneIndex + 1), null)
+})
+
+test('모순 핀은 종료 지점이나 위조된 현재 장면에 추가되지 않는다', () => {
+  const state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+
+  const forgedCurrentScene = { ...state, currentSceneId: scenes[0].id }
+  assert.equal(pinContradiction(forgedCurrentScene, clue.id, target.id), forgedCurrentScene)
+
+  const completed = play(Array(36).fill('truth'))
+  const completedClue = completed.evidence[1]
+  const completedTarget = completed.testimonies.find((item) => item.id === completedClue.targetTestimonyId)
+  const forgedPlaying = { ...completed, phase: 'playing', currentSceneId: scenes.at(-1).id }
+  assert.equal(pinContradiction(forgedPlaying, completedClue.id, completedTarget.id), forgedPlaying)
 })
 
 test('결말과 해부 투영은 외부의 불완전 입력에서 예외를 던지지 않는다', () => {

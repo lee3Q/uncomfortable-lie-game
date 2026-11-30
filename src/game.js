@@ -125,14 +125,35 @@ function lieTestimoniesFor(state) {
   })
 }
 
-export function getCrossActCallback(state, scene = getScene(state)) {
-  const canonicalScene = isRecord(scene) && typeof scene.id === 'string' && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
-  if (!canonicalScene || state?.phase !== 'playing' || canonicalScene.id !== state?.currentSceneId || canonicalScene.index !== state?.sceneIndex || canonicalScene.act < 4 || !isCanonicalHistory(state)) return null
-  const lies = lieTestimoniesFor(state)
+function callbackSourceFor(state, canonicalScene) {
+  if (!canonicalScene || canonicalScene.act < 4 || !Array.isArray(state?.testimonies)) return null
+  const lies = lieTestimoniesFor({ testimonies: state.testimonies.slice(0, canonicalScene.index * 2) })
   if (lies.length === 0) return null
   const source = lies[(canonicalScene.index - 18) % lies.length]
   const sourceScene = sceneMap[source.sceneId]
-  if (!sourceScene) return null
+  return sourceScene ? { source, sourceScene } : null
+}
+
+function callbackChoicesFor(sourceLine) {
+  return [
+    { id: 'truth', label: '기록을 인정한다', text: `“${sourceLine}”을 유지하고, 확인할 수 있는 부분부터 설명한다.` },
+    { id: 'lie', label: '세부를 다시 바꾼다', text: '기억의 빈틈을 새 문장으로 덮어 둔다.' },
+    { id: 'evade', label: '질문을 되돌린다', text: '기록의 주어를 지우고 다른 사람의 순서를 묻는다.' },
+  ]
+}
+
+function choiceDefinitionFor(state, canonicalScene, choice) {
+  const callbackSource = callbackSourceFor(state, canonicalScene)
+  const choices = callbackSource ? callbackChoicesFor(callbackSource.source.line) : canonicalScene?.choices
+  return choices?.find((candidate) => candidate.id === choice) || null
+}
+
+export function getCrossActCallback(state, scene = getScene(state)) {
+  const canonicalScene = isRecord(scene) && typeof scene.id === 'string' && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
+  if (!canonicalScene || state?.phase !== 'playing' || canonicalScene.id !== state?.currentSceneId || canonicalScene.index !== state?.sceneIndex || canonicalScene.act < 4 || !isCanonicalHistory(state)) return null
+  const callbackSource = callbackSourceFor(state, canonicalScene)
+  if (!callbackSource) return null
+  const { source, sourceScene } = callbackSource
   return {
     sourceSceneId: source.sceneId,
     sourceSceneIndex: source.sceneIndex,
@@ -140,11 +161,7 @@ export function getCrossActCallback(state, scene = getScene(state)) {
     quote: source.line,
     discrepancy: sourceScene.clue.body,
     prompt: `${canonicalScene.speaker}가 네 기록을 펼친다. “${source.line}”라고 했지. 그런데 ${sourceScene.place}의 기록은 서로 다른 순서를 말하고 있어.`,
-    choices: [
-      { id: 'truth', label: '기록을 인정한다', text: `“${source.line}”을 유지하고, 확인할 수 있는 부분부터 설명한다.` },
-      { id: 'lie', label: '세부를 다시 바꾼다', text: '기억의 빈틈을 새 문장으로 덮어 둔다.' },
-      { id: 'evade', label: '질문을 되돌린다', text: '기록의 주어를 지우고 다른 사람의 순서를 묻는다.' },
-    ],
+    choices: callbackChoicesFor(source.line),
   }
 }
 
@@ -225,7 +242,7 @@ export function applyChoice(state, choice, scene = getScene(state)) {
   const nextId = canonicalScene.nextId
   const nextIndex = canonicalScene.index + 1
   const nextScene = nextId ? sceneMap[nextId] : null
-  const playerChoice = canonicalScene.choices.find((item) => item.id === choice)
+  const playerChoice = choiceDefinitionFor(state, canonicalScene, choice)
   if (!playerChoice) return state
   const playerTestimony = {
     id: `${canonicalScene.id}-player`,
@@ -266,7 +283,8 @@ export function applyChoice(state, choice, scene = getScene(state)) {
 }
 
 export function pinContradiction(state, clueId, testimonyId) {
-  if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex > scenes.length || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.pins)) return state
+  if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex >= scenes.length || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.pins)) return state
+  if (typeof state.currentSceneId !== 'string' || !Object.hasOwn(sceneMap, state.currentSceneId) || sceneMap[state.currentSceneId].index !== state.sceneIndex) return state
   if (!state.evidence.every(isRecord) || !state.testimonies.every(isRecord) || !state.pins.every(isRecord)) return state
   if (!isCanonicalHistory(state)) return state
   if (!isCanonicalPins(state)) return state
@@ -294,6 +312,7 @@ export function pinContradiction(state, clueId, testimonyId) {
 
 export function replayToScene(state, sceneIndex) {
   if (!isValidSavedState(state) || !Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return null
+  if (sceneIndex > state.sceneIndex) return null
   let next = { ...createInitialState(), phase: 'playing' }
   for (const choice of state.choices.slice(0, sceneIndex)) next = applyChoice(next, choice.choice)
   for (const pin of state.pins) {
@@ -455,7 +474,7 @@ function isCanonicalHistory(state) {
 
     const npc = state.testimonies[index * 2]
     const player = state.testimonies[index * 2 + 1]
-    const playerChoice = scene.choices.find((candidate) => candidate.id === choice.choice)
+    const playerChoice = choiceDefinitionFor(state, scene, choice.choice)
     const tell = addTelltale(choice.choice, scene)
     const previousChoice = scene.crossExamines ? state.choices.find((item) => item.sceneId === scene.crossExamines) : null
     if (choice.selfContradiction !== Boolean(previousChoice && previousChoice.choice !== choice.choice)) return false
@@ -528,7 +547,7 @@ function isValidSavedState(parsed) {
       if (item.id !== scene.npcLineId || item.speaker !== scene.speaker || item.line !== scene.npcLine) return false
     } else {
       const choice = parsed.choices[scene.index]?.choice
-      const playerChoice = scene.choices.find((candidate) => candidate.id === choice)
+      const playerChoice = choiceDefinitionFor(parsed, scene, choice)
       const expectedTell = playerChoice ? addTelltale(choice, scene) : null
       if (item.id !== `${scene.id}-player` || item.speaker !== '나' || !playerChoice || item.choice !== choice || item.line !== playerChoice.text || JSON.stringify(item.tell) !== JSON.stringify(expectedTell)) return false
     }

@@ -109,6 +109,13 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(screen.getByRole('button', { name: /기록을 인정한다/ })).toBeTruthy()
     press('2')
     expect(screen.getByRole('button', { name: /세부를 다시 바꾼다/ }).getAttribute('aria-pressed')).toBe('true')
+    press('Enter')
+    expect(screen.getByText(/4:08 · 녹음실/)).toBeTruthy()
+    press('l')
+    const ledger = screen.getByRole('dialog', { name: '진술 수첩' })
+    expect(ledger).toBeTruthy()
+    expect(within(ledger).getByText('“기억의 빈틈을 새 문장으로 덮어 둔다.”')).toBeTruthy()
+    press('Escape')
   })
 
   it('손상된 localStorage에서도 새 타이틀 화면으로 안전하게 복구한다', () => {
