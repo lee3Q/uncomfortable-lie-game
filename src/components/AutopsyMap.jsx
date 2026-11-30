@@ -2,6 +2,7 @@ import { useId } from 'react'
 
 const WIDTH = 760
 const HEIGHT = 310
+const SCENE_COUNT = 36
 const actX = (act) => 58 + ((act - 1) * 128)
 const lieY = (sceneIndex) => 116 + ((sceneIndex % 6) * 25)
 const pinY = (sceneIndex) => 268 - ((sceneIndex % 6) * 20)
@@ -14,7 +15,89 @@ function activateOnKey(event, action) {
 }
 
 function objectList(value) {
-  return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []
+  try {
+    return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []
+  } catch {
+    return []
+  }
+}
+
+function readField(value, field) {
+  try {
+    return value?.[field]
+  } catch {
+    return undefined
+  }
+}
+
+function validSceneIndex(value) {
+  return Number.isInteger(value) && value >= 0 && value < SCENE_COUNT
+}
+
+function safeCount(value) {
+  return Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0
+}
+
+function normalizeBranches(value) {
+  return objectList(value).slice(0, 6).map((branch, index) => {
+    const truth = readField(branch, 'truth')
+    const lie = readField(branch, 'lie')
+    const evade = readField(branch, 'evade')
+    return { act: index + 1, truth: safeCount(truth), lie: safeCount(lie), evade: safeCount(evade) }
+  })
+}
+
+function normalizeLieNodes(value) {
+  return objectList(value)
+    .map((node, index) => {
+      const sceneIndex = readField(node, 'sceneIndex')
+      if (!validSceneIndex(sceneIndex)) return null
+      const id = readField(node, 'id')
+      const line = readField(node, 'line')
+      const selfContradiction = readField(node, 'selfContradiction')
+      return {
+        id: typeof id === 'string' ? id : `lie-${sceneIndex}-${index}`,
+        sceneIndex,
+        act: Math.floor(sceneIndex / 6) + 1,
+        line: typeof line === 'string' ? line : '',
+        selfContradiction: selfContradiction === true,
+      }
+    })
+    .filter(Boolean)
+}
+
+function normalizePinNodes(value) {
+  return objectList(value)
+    .map((pin, index) => {
+      const sceneIndex = readField(pin, 'sceneIndex')
+      if (!validSceneIndex(sceneIndex)) return null
+      const clueId = readField(pin, 'clueId')
+      const correct = readField(pin, 'correct')
+      const label = readField(pin, 'label')
+      return {
+        clueId: typeof clueId === 'string' ? clueId : `pin-${sceneIndex}-${index}`,
+        sceneIndex,
+        correct: correct === true,
+        label: typeof label === 'string' ? label : '기록되지 않은 단서',
+      }
+    })
+    .filter(Boolean)
+}
+
+function normalizeReplayPoints(value) {
+  return objectList(value)
+    .map((point, index) => {
+      const sceneIndex = readField(point, 'sceneIndex')
+      if (!validSceneIndex(sceneIndex)) return null
+      const sceneId = readField(point, 'sceneId')
+      const label = readField(point, 'label')
+      return {
+        sceneId: typeof sceneId === 'string' ? sceneId : `scene-${sceneIndex}-${index}`,
+        sceneIndex,
+        label: typeof label === 'string' ? label : `SCENE ${String(sceneIndex + 1).padStart(2, '0')} 다시 보기`,
+      }
+    })
+    .filter(Boolean)
 }
 
 function ActNode({ branch, index }) {
@@ -51,7 +134,7 @@ function LieNode({ node, onJump }) {
 }
 
 function PinNode({ pin }) {
-  if (pin.sceneIndex === null) return null
+  if (!validSceneIndex(pin.sceneIndex)) return null
   const x = actX(Math.floor((pin.sceneIndex ?? 0) / 6) + 1)
   const y = pinY(pin.sceneIndex)
   return (
@@ -68,10 +151,10 @@ export default function AutopsyMap({ autopsy = {}, onJump = () => {} }) {
   const descriptionId = useId()
   const source = autopsy && typeof autopsy === 'object' ? autopsy : {}
   const jump = typeof onJump === 'function' ? onJump : () => {}
-  const actBranches = objectList(source.actBranches)
-  const lieNodes = objectList(source.lieNodes)
-  const pinNodes = objectList(source.pinNodes)
-  const replayPoints = objectList(source.replayPoints)
+  const actBranches = normalizeBranches(readField(source, 'actBranches'))
+  const lieNodes = normalizeLieNodes(readField(source, 'lieNodes'))
+  const pinNodes = normalizePinNodes(readField(source, 'pinNodes'))
+  const replayPoints = normalizeReplayPoints(readField(source, 'replayPoints'))
   const liesByAct = actBranches.map((branch) => branch.lie).join(' · ')
   return (
     <section className="autopsy-map" aria-labelledby={titleId}>
@@ -81,10 +164,10 @@ export default function AutopsyMap({ autopsy = {}, onJump = () => {} }) {
       <div className="autopsy-map-frame">
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-labelledby={`${titleId} ${descriptionId}`}>
           <path className="autopsy-spine" d="M 58 58 H 698" />
-          {actBranches.map((branch, index) => <ActNode branch={branch} index={index} key={branch.act ?? index} />)}
+          {actBranches.map((branch, index) => <ActNode branch={branch} index={index} key={`act-${index}`} />)}
           {actBranches.slice(0, -1).map((branch, index) => <path className="autopsy-branch" d={`M ${actX(index + 1) + 22} 58 H ${actX(index + 2) - 22}`} key={`branch-${branch.act ?? index}`} />)}
-          {lieNodes.map((node, index) => <LieNode node={node} onJump={jump} key={node.id ?? `lie-${index}`} />)}
-          {pinNodes.map((pin, index) => <PinNode pin={pin} key={pin.clueId ?? `pin-${index}`} />)}
+          {lieNodes.map((node, index) => <LieNode node={node} onJump={jump} key={`${node.id}-${index}`} />)}
+          {pinNodes.map((pin, index) => <PinNode pin={pin} key={`${pin.clueId}-${index}`} />)}
           <text className="autopsy-axis-label" x="10" y="120">거짓말</text>
           <text className="autopsy-axis-label" x="10" y="270">모순 핀</text>
         </svg>
@@ -97,7 +180,7 @@ export default function AutopsyMap({ autopsy = {}, onJump = () => {} }) {
       <div className="replay-points">
         <div className="section-label">REPLAY JUMP POINTS</div>
         {replayPoints.length === 0 && <p className="empty-state">다시 볼 거짓말이 아직 기록되지 않았다.</p>}
-        {replayPoints.map((point, index) => <button className="replay-point" key={point.sceneId ?? `replay-${index}`} onClick={() => jump(point.sceneIndex)}>{point.label} <span>↗</span></button>)}
+        {replayPoints.map((point, index) => <button className="replay-point" key={`${point.sceneId}-${index}`} onClick={() => jump(point.sceneIndex)}>{point.label} <span>↗</span></button>)}
       </div>
     </section>
   )

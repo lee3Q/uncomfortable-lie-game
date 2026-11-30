@@ -218,6 +218,59 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(screen.getByText('다시 볼 거짓말이 아직 기록되지 않았다.')).toBeTruthy()
   })
 
+  it('무작위로 손상된 해부 좌표와 문장은 SVG 속성으로 새지 않는다', () => {
+    const malformed = {
+      actBranches: [
+        { truth: Infinity, lie: -4, evade: '많음' },
+        { truth: Symbol('truth'), lie: Number.NaN, evade: null },
+      ],
+      lieNodes: [
+        { sceneIndex: -1, id: 'discarded' },
+        { sceneIndex: 99, id: 'discarded' },
+        { sceneIndex: 2, id: {}, line: null },
+      ],
+      pinNodes: [
+        { sceneIndex: undefined, clueId: 'discarded' },
+        { sceneIndex: 3, label: null },
+      ],
+      replayPoints: [
+        { sceneIndex: NaN, sceneId: 'discarded' },
+        { sceneIndex: 4, label: null },
+      ],
+    }
+
+    const { container, unmount } = render(<AutopsyMap autopsy={malformed} onJump={() => {}} />)
+    const svgAttributes = [...container.querySelectorAll('svg *')].flatMap((element) => element.getAttributeNames().map((name) => element.getAttribute(name)))
+
+    expect(svgAttributes.join(' ')).not.toMatch(/NaN|undefined/)
+    expect(container.querySelectorAll('.autopsy-act-node')).toHaveLength(2)
+    expect(container.querySelectorAll('.autopsy-lie-node')).toHaveLength(1)
+    expect(container.querySelectorAll('.autopsy-pin-node')).toHaveLength(1)
+    expect(container.querySelectorAll('.replay-point')).toHaveLength(1)
+    unmount()
+
+    let seed = 0x13579bdf
+    const nextRandom = () => {
+      seed = (seed * 1664525 + 1013904223) >>> 0
+      return seed / 0x100000000
+    }
+    const randomSceneIndex = () => [NaN, -1, 36, String(Math.floor(nextRandom() * 36)), Math.floor(nextRandom() * 42) - 3][Math.floor(nextRandom() * 5)]
+    const fuzzed = {
+      actBranches: Array.from({ length: 12 }, () => ({ truth: nextRandom() * 10 - 5, lie: Infinity, evade: Symbol('evade') })),
+      lieNodes: Array.from({ length: 48 }, (_, index) => ({ sceneIndex: randomSceneIndex(), id: index % 3 ? null : `fuzz-${index}`, line: index % 2 ? {} : '기록' })),
+      pinNodes: Array.from({ length: 48 }, (_, index) => ({ sceneIndex: randomSceneIndex(), clueId: index % 2 ? null : `pin-${index}`, label: index % 3 ? {} : '단서' })),
+      replayPoints: Array.from({ length: 48 }, (_, index) => ({ sceneIndex: randomSceneIndex(), sceneId: index % 2 ? null : `scene-${index}`, label: index % 3 ? {} : '다시 보기' })),
+    }
+    const fuzzedRender = render(<AutopsyMap autopsy={fuzzed} onJump={() => {}} />)
+    const fuzzedAttributes = [...fuzzedRender.container.querySelectorAll('svg *')].flatMap((element) => element.getAttributeNames().map((name) => element.getAttribute(name)))
+
+    expect(fuzzedAttributes.join(' ')).not.toMatch(/NaN|undefined/)
+    fuzzedRender.unmount()
+
+    const hostile = new Proxy({}, { get() { throw new Error('autopsy unavailable') } })
+    expect(() => render(<AutopsyMap autopsy={hostile} onJump={null} />)).not.toThrow()
+  })
+
   it('단서 보드의 연속 핀 입력은 첫 번째 핀을 잃지 않는다', () => {
     render(<App />)
     clickButton(/심문실 들어가기/)
