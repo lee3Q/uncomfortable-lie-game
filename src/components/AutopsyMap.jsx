@@ -10,13 +10,6 @@ const actX = (act) => 58 + ((act - 1) * 128)
 const lieY = (sceneIndex) => 116 + ((sceneIndex % 6) * 25)
 const pinY = (sceneIndex) => 268 - ((sceneIndex % 6) * 20)
 
-function activateOnKey(event, action) {
-  if (event.key === 'Enter' || event.key === ' ') {
-    event.preventDefault()
-    action()
-  }
-}
-
 function objectList(value) {
   try {
     if (!Array.isArray(value)) return []
@@ -137,11 +130,7 @@ function LieNode({ node, onJump }) {
   return (
     <g
       className="autopsy-lie-node"
-      role="button"
-      tabIndex="0"
-      aria-label={`SCENE ${String(node.sceneIndex + 1).padStart(2, '0')} 거짓말 다시 보기`}
       onClick={action}
-      onKeyDown={(event) => activateOnKey(event, action)}
     >
       <title>{`SCENE ${String(node.sceneIndex + 1).padStart(2, '0')} · ${node.line}`}</title>
       <circle cx={x} cy={y} r="8" className={node.selfContradiction ? 'compounded' : ''} />
@@ -178,8 +167,8 @@ export default function AutopsyMap({ autopsy = {}, onJump = () => {} }) {
       <div className="section-label">SVG LIE AUTOPSY</div>
       <h2 id={titleId}>거짓말이 번진 경로</h2>
       <p id={descriptionId} className="autopsy-map-intro">막마다 쌓인 선택과 모순 핀을 한 장의 기록으로 겹쳐 보았다. 붉은 점을 선택하면 해당 장면부터 다시 심문한다.</p>
-      <div className="autopsy-map-frame">
-        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-labelledby={`${titleId} ${descriptionId}`}>
+      <div className="autopsy-map-frame" role="img" aria-labelledby={`${titleId} ${descriptionId}`}>
+        <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} aria-hidden="true" focusable="false">
           <path className="autopsy-spine" d="M 58 58 H 698" />
           {actBranches.map((branch, index) => <ActNode branch={branch} index={index} key={`act-${index}`} />)}
           {actBranches.slice(0, -1).map((branch, index) => <path className="autopsy-branch" d={`M ${actX(index + 1) + 22} 58 H ${actX(index + 2) - 22}`} key={`branch-${branch.act ?? index}`} />)}

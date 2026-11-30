@@ -56,6 +56,7 @@ export function createAudioController(target = globalThis) {
   let muted = false
   let intensity = 0
   let resumeAttempt = 0
+  let started = false
 
   const clearTimer = () => {
     if (heartbeatTimer !== null) {
@@ -76,7 +77,7 @@ export function createAudioController(target = globalThis) {
 
   const startHeartbeat = () => {
     clearTimer()
-    if (disabled || muted || !context || !master) return
+    if (disabled || muted || !context || !master || isHidden()) return
     try {
       createHeartbeat(context, master, intensity)
       const interval = Math.max(560, 1160 - intensity * 480)
@@ -90,6 +91,25 @@ export function createAudioController(target = globalThis) {
     } catch {
       clearTimer()
     }
+  }
+
+  const isHidden = () => {
+    try {
+      return target.document?.visibilityState === 'hidden'
+    } catch {
+      return false
+    }
+  }
+
+  const onVisibilityChange = () => {
+    if (isHidden()) clearTimer()
+    else if (started) startHeartbeat()
+  }
+
+  try {
+    target.document?.addEventListener?.('visibilitychange', onVisibilityChange)
+  } catch {
+    // A host without a usable document can still use the audio controller.
   }
 
   const ensureGraph = () => {
@@ -124,6 +144,7 @@ export function createAudioController(target = globalThis) {
       ensureGraph()
       if (!context || !master || !pulse || !pulseGain) return false
       try {
+        started = true
         const attempt = ++resumeAttempt
         const resumed = context.resume?.()
         if (resumed && typeof resumed.catch === 'function') {
@@ -164,7 +185,7 @@ export function createAudioController(target = globalThis) {
       try {
         setMasterGain()
         if (muted) clearTimer()
-        else if (context) startHeartbeat()
+        else if (context && started) startHeartbeat()
       } catch {
         clearTimer()
       }
@@ -173,6 +194,7 @@ export function createAudioController(target = globalThis) {
       return muted
     },
     stop() {
+      started = false
       resumeAttempt += 1
       clearTimer()
       try {

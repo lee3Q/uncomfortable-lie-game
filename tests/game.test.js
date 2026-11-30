@@ -57,6 +57,17 @@ test('6막 36씬 그래프는 중복 ID나 막힌 노드 없이 끝까지 연결
   assert.deepEqual(visited, scenes.map((item) => item.id))
 })
 
+test('4막 대질은 질문이 가리키는 과거 장면을 정확히 다시 읽는다', () => {
+  assert.deepEqual(scenes.slice(18, 24).map((scene) => scene.crossExamines), [
+    'act-2-scene-3',
+    'act-2-scene-6',
+    'act-1-scene-5',
+    'act-1-scene-6',
+    'act-2-scene-4',
+    'act-2-scene-2',
+  ])
+})
+
 test('모든 씬은 진실·거짓말·회피와 반응 단서를 제공한다', () => {
   assert.ok(scenes.every((scene) => scene.prompt && scene.clue.body))
   assert.ok(scenes.every((scene) => scene.choices.map((choice) => choice.id).join(',') === 'truth,lie,evade'))
@@ -122,11 +133,9 @@ test('여섯 결말은 실제 36씬 선택 시퀀스로 모두 도달한다', ()
     ...Array(12).fill('evade'),
   ]
   const witness = [
-    ...Array(6).fill('truth'),
-    ...Array(6).fill('lie'),
-    ...Array(6).fill('truth'),
-    ...Array(6).fill('lie'),
-    ...Array(12).fill('evade'),
+    ...Array(24).fill('truth'),
+    ...Array(4).fill('lie'),
+    ...Array(8).fill('evade'),
   ]
 
   const outcomes = [
@@ -143,10 +152,10 @@ test('여섯 결말은 실제 36씬 선택 시퀀스로 모두 도달한다', ()
 })
 
 test('자기모순은 두 막 뒤의 과거 진술과 다른 답을 고를 때 기록된다', () => {
+  const earlierChoices = Array(18).fill('truth')
+  for (const index of [4, 5, 7, 8, 9, 11]) earlierChoices[index] = 'lie'
   const state = play([
-    ...Array(6).fill('truth'),
-    ...Array(6).fill('lie'),
-    ...Array(6).fill('evade'),
+    ...earlierChoices,
     ...Array(6).fill('truth'),
   ])
   assert.equal(state.selfContradictions, 6)
@@ -720,6 +729,26 @@ test('백업 슬롯의 부분 기록은 검증된 주 슬롯의 저장 성공을
   assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
 })
 
+test('백업 슬롯을 갱신할 수 없으면 저장 성공으로 보고하지 않는다', () => {
+  const storage = memoryStorage()
+  const first = play(['truth'])
+  const second = play(['truth', 'lie'])
+  assert.equal(saveState(first, storage), true)
+  const backupKey = `${SAVE_KEY}-backup`
+  const failingStorage = {
+    getItem: (key) => storage.getItem(key),
+    setItem: (key, value) => {
+      if (key === backupKey) throw new Error('backup unavailable')
+      storage.setItem(key, value)
+    },
+    removeItem: (key) => storage.removeItem(key),
+  }
+
+  assert.equal(saveState(second, failingStorage), false)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
+  assert.equal(JSON.parse(storage.getItem(backupKey)).sceneIndex, first.sceneIndex)
+})
+
 test('백업 슬롯 복구가 다시 실패해도 최신 주 슬롯을 유지하고 다음 저장에서 재생한다', () => {
   const values = new Map()
   let writeCount = 0
@@ -739,7 +768,7 @@ test('백업 슬롯 복구가 다시 실패해도 최신 주 슬롯을 유지하
   const second = play(['truth', 'lie'])
 
   assert.equal(saveState(first, storage), true)
-  assert.equal(saveState(second, storage), true)
+  assert.equal(saveState(second, storage), false)
   assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
   assert.equal(saveState(second, storage), false)
   assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })

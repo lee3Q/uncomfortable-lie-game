@@ -183,7 +183,7 @@ function EvidenceBoard({ state, selectedClueId, setSelectedClueId, onPin, onClos
 }
 
 function ChoiceButton({ choice, selected, onChoose }) {
-  return <button className={`choice-card ${selected ? 'selected' : ''}`} onClick={onChoose} aria-pressed={selected} aria-label={`${keys[choice.id]}번 ${choice.label}: ${choice.text}`}><span className="choice-number">{keys[choice.id]}</span><span className="choice-copy"><strong>{choice.label}</strong><small>{choice.text}</small></span><span className="choice-arrow">→</span></button>
+  return <button data-choice-id={choice.id} className={`choice-card ${selected ? 'selected' : ''}`} onClick={onChoose} aria-pressed={selected} aria-label={`${keys[choice.id]}번 ${choice.label}: ${choice.text}`}><span className="choice-number">{keys[choice.id]}</span><span className="choice-copy"><strong>{choice.label}</strong><small>{choice.text}</small></span><span className="choice-arrow">→</span></button>
 }
 
 function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onToggleMute, onAudioStart }) {
@@ -210,7 +210,13 @@ function Game({ state, setState, onReset, onSave, notice, setNotice, muted, onTo
         setSelected(choice.id)
         setFeedback({ ok: true, text: '선택이 기록 대기 중이다. Enter로 다음 질문으로 넘긴다.' })
       }
-      if (event.key === 'Enter' && selected && !(event.target instanceof HTMLElement && event.target.closest('button, a, input, select, textarea, [contenteditable="true"]'))) nextButton.current?.click()
+      if (event.key === 'Enter' && selected) {
+        const choiceButton = event.target instanceof HTMLElement ? event.target.closest('[data-choice-id]') : null
+        if (!choiceButton || choiceButton.dataset.choiceId === selected) {
+          event.preventDefault()
+          nextButton.current?.click()
+        }
+      }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)

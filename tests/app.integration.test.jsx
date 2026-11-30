@@ -153,7 +153,7 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(screen.queryByRole('button', { name: /이어서 기록 열기/ })).toBeNull()
   })
 
-  it('포커스한 선택 버튼의 Enter는 이전 선택을 먼저 제출하지 않는다', () => {
+  it('선택 버튼을 처음 Enter로 고른 뒤 같은 버튼에서 다시 Enter로 확정한다', () => {
     render(<App />)
     clickButton(/심문실 들어가기/)
     clickButton(/첫 질문 받기/)
@@ -162,8 +162,7 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     fireEvent.click(choice)
     fireEvent.keyDown(choice, { key: 'Enter' })
 
-    expect(screen.getByText(/1막 · 식기 아래의 이름/)).toBeTruthy()
-    expect(choice.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText(/1:24 · 식탁/)).toBeTruthy()
   })
 
   it('수정키와 IME 조합 중 숫자 입력은 게임 선택 단축키를 가로채지 않는다', () => {

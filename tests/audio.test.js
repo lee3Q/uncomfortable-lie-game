@@ -14,6 +14,56 @@ test('headless 환경에서는 Web Audio 컨트롤러가 안전하게 no-op 한�
   assert.equal(audio.isMuted(), false)
 })
 
+test('숨겨진 문서에서는 heartbeat를 멈추고 다시 보이면 재개한다', () => {
+  const timers = new Map()
+  const listeners = new Map()
+  let nextTimer = 0
+  const document = {
+    visibilityState: 'visible',
+    addEventListener(type, callback) {
+      listeners.set(type, callback)
+    },
+  }
+  const target = {
+    AudioContext: class FakeAudioContext {
+      currentTime = 0
+      destination = {}
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {} }, connect() {} }
+      }
+      createOscillator() {
+        return { frequency: { setValueAtTime() {}, setTargetAtTime() {} }, connect() {}, start() {}, stop() {} }
+      }
+      resume() {}
+      close() {}
+    },
+    document,
+    setInterval(callback) {
+      const id = ++nextTimer
+      timers.set(id, callback)
+      return id
+    },
+    clearInterval(id) {
+      timers.delete(id)
+    },
+    matchMedia() {
+      return { matches: false }
+    },
+  }
+  const audio = createAudioController(target)
+
+  assert.equal(audio.start(), true)
+  assert.equal(timers.size, 1)
+  document.visibilityState = 'hidden'
+  listeners.get('visibilitychange')()
+  assert.equal(timers.size, 0)
+  document.visibilityState = 'visible'
+  listeners.get('visibilitychange')()
+  assert.equal(timers.size, 1)
+  audio.stop()
+  assert.equal(timers.size, 0)
+})
+
 test('오디오 업데이트가 null 또는 원시 입력을 받아도 게임을 중단시키지 않는다', () => {
   const audio = createAudioController({})
 
