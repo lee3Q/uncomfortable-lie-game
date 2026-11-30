@@ -278,7 +278,7 @@ test('저장소 quota 오류와 내부 필드 변조는 게임을 중단시키�
   const backupCorrupted = JSON.parse(storage.getItem(`${SAVE_KEY}-backup`))
   backupCorrupted.suspicion = 'high'
   storage.setItem(`${SAVE_KEY}-backup`, JSON.stringify(backupCorrupted))
-  assert.equal(loadState(storage), null)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...state, savedAt: null })
 })
 
 test('저장 슬롯의 타임스탬프는 유효한 날짜여야 한다', () => {
@@ -675,6 +675,69 @@ test('백업 슬롯의 부분 기록은 검증된 주 슬롯의 저장 성공을
   assert.equal(saveState(first, storage), true)
   assert.equal(saveState(second, storage), true)
   assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
+})
+
+test('백업 슬롯 복구가 다시 실패해도 최신 주 슬롯을 유지하고 다음 저장에서 재생한다', () => {
+  const values = new Map()
+  let writeCount = 0
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      writeCount += 1
+      if ([4, 5, 6, 7].includes(writeCount)) {
+        values.set(key, value.slice(0, 9))
+        throw new Error('simulated repeated slot crash')
+      }
+      values.set(key, value)
+    },
+    removeItem: (key) => values.delete(key),
+  }
+  const first = play(['truth'])
+  const second = play(['truth', 'lie'])
+
+  assert.equal(saveState(first, storage), true)
+  assert.equal(saveState(second, storage), true)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
+  assert.equal(saveState(second, storage), false)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
+  assert.equal(saveState(second, storage), true)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
+})
+
+test('주 슬롯 커밋 뒤 백업 갱신 전에 중단되어도 다음 주 슬롯 실패가 구형 백업으로 되돌리지 않는다', () => {
+  const storage = memoryStorage()
+  const first = play(['truth'])
+  const second = play(['truth', 'lie'])
+
+  assert.equal(saveState(first, storage), true)
+  storage.setItem(SAVE_KEY, JSON.stringify({ ...second, savedAt: '2099-01-01T00:00:00.000Z' }))
+
+  let failPrimary = true
+  const failingStorage = {
+    getItem: (key) => storage.getItem(key),
+    setItem: (key, value) => {
+      if (key === SAVE_KEY && failPrimary) {
+        failPrimary = false
+        throw new Error('simulated transient primary failure')
+      }
+      storage.setItem(key, value)
+    },
+    removeItem: (key) => storage.removeItem(key),
+  }
+
+  assert.equal(saveState(second, failingStorage), false)
+  assert.deepEqual({ ...loadState(failingStorage), savedAt: null }, { ...second, savedAt: null })
+})
+
+test('재기동 시 손상된 주 슬롯을 유효한 백업으로 복원하고 같은 저장을 반복해도 상태를 바꾸지 않는다', () => {
+  const storage = memoryStorage()
+  const state = play(['truth', 'lie'])
+  assert.equal(saveState(state, storage), true)
+  storage.setItem(SAVE_KEY, '{partial')
+
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...state, savedAt: null })
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...state, savedAt: null })
+  assert.deepEqual(JSON.parse(storage.getItem(SAVE_KEY)), JSON.parse(storage.getItem(`${SAVE_KEY}-backup`)))
 })
 
 test('완전한 기록 뒤 예외가 나도 저장 결과를 검증하고 같은 저장을 재생할 수 있다', () => {

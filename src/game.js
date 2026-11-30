@@ -713,9 +713,17 @@ function isSafelyValidSavedState(parsed) {
   }
 }
 
-function readSavedState(storage, key) {
+function readRawState(storage, key) {
   try {
     const raw = storage.getItem(key)
+    return typeof raw === 'string' && raw ? raw : null
+  } catch {
+    return null
+  }
+}
+
+function parseSavedState(raw) {
+  try {
     if (!raw) return null
     const parsed = normalizeSavedState(JSON.parse(raw))
     return isValidSavedState(parsed) ? parsed : null
@@ -747,14 +755,24 @@ function writeVerifiedState(storage, key, serialized) {
   }
 }
 
-function restorePrimaryFromBackup(storage) {
+function restoreSlot(storage, key, serialized) {
+  if (serialized) return writeVerifiedState(storage, key, serialized)
   try {
-    const serialized = storage.getItem(BACKUP_SAVE_KEY)
-    if (!serialized) return false
-    const parsed = normalizeSavedState(JSON.parse(serialized))
-    if (!isValidSavedState(parsed)) return false
-    storage.setItem(SAVE_KEY, serialized)
-    return storage.getItem(SAVE_KEY) === serialized
+    storage.removeItem(key)
+    return storage.getItem(key) == null
+  } catch {
+    return false
+  }
+}
+
+function verifiedSnapshot(raw) {
+  return parseSavedState(raw) ? raw : null
+}
+
+function restorePrimaryFromBackup(storage, fallbackSerialized = null) {
+  try {
+    const serialized = verifiedSnapshot(fallbackSerialized) || verifiedSnapshot(readRawState(storage, BACKUP_SAVE_KEY))
+    return serialized ? restoreSlot(storage, SAVE_KEY, serialized) : false
   } catch {
     return false
   }
@@ -764,13 +782,18 @@ export function saveState(state, storage = getStorage()) {
   if (!storage) return false
   try {
     if (!isValidSavedState(state)) return false
+    const previousPrimary = verifiedSnapshot(readRawState(storage, SAVE_KEY))
+    const previousBackup = verifiedSnapshot(readRawState(storage, BACKUP_SAVE_KEY))
+    const recoverySerialized = previousPrimary || previousBackup
     const payload = { ...state, savedAt: new Date().toISOString() }
     const serialized = JSON.stringify(payload)
     if (!writeVerifiedState(storage, SAVE_KEY, serialized)) {
-      restorePrimaryFromBackup(storage)
+      restorePrimaryFromBackup(storage, recoverySerialized)
       return false
     }
-    if (!writeVerifiedState(storage, BACKUP_SAVE_KEY, serialized)) writeVerifiedState(storage, BACKUP_SAVE_KEY, serialized)
+    if (!writeVerifiedState(storage, BACKUP_SAVE_KEY, serialized) && !writeVerifiedState(storage, BACKUP_SAVE_KEY, serialized)) {
+      restoreSlot(storage, BACKUP_SAVE_KEY, recoverySerialized)
+    }
     return true
   } catch {
     return false
@@ -779,8 +802,11 @@ export function saveState(state, storage = getStorage()) {
 
 export function loadState(storage = getStorage()) {
   if (!storage) return null
-  const primary = readSavedState(storage, SAVE_KEY)
-  const backup = readSavedState(storage, BACKUP_SAVE_KEY)
+  const primaryRaw = readRawState(storage, SAVE_KEY)
+  const backupRaw = readRawState(storage, BACKUP_SAVE_KEY)
+  const primary = parseSavedState(primaryRaw)
+  const backup = parseSavedState(backupRaw)
+  if (!primary && backup) restoreSlot(storage, SAVE_KEY, backupRaw)
   return primary ? { ...createInitialState(), ...primary } : backup ? { ...createInitialState(), ...backup } : null
 }
 
