@@ -9,7 +9,11 @@ function reducedMotion(target) {
 }
 
 function audioContextConstructor(target) {
-  return target?.AudioContext || target?.webkitAudioContext || null
+  try {
+    return target?.AudioContext || target?.webkitAudioContext || null
+  } catch {
+    return null
+  }
 }
 
 function createHeartbeat(context, output, intensity) {

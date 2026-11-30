@@ -250,6 +250,34 @@ test('모순 핀은 정본 질문으로 위장한 testimony를 받아들이지 �
   assert.equal(pinContradiction(forged, clue.id, target.id), forged)
 })
 
+test('모순 핀은 NPC 정본으로 위장한 플레이어 기록과 잘못된 장면 번호를 거부한다', () => {
+  const state = play(['truth', 'truth'])
+  const clue = state.evidence[1]
+  const target = state.testimonies.find((item) => item.id === clue.targetTestimonyId)
+
+  const forgedType = {
+    ...state,
+    testimonies: state.testimonies.map((item) => item.id === target.id ? { ...item, type: 'player' } : item),
+  }
+  assert.equal(pinContradiction(forgedType, clue.id, target.id), forgedType)
+
+  const forgedIndex = {
+    ...state,
+    testimonies: state.testimonies.map((item) => item.id === target.id ? { ...item, sceneIndex: 99 } : item),
+  }
+  assert.equal(pinContradiction(forgedIndex, clue.id, target.id), forgedIndex)
+})
+
+test('상태 전이는 정본 이력의 순서가 변조되면 원본을 그대로 돌려준다', () => {
+  const state = play(['truth', 'lie'])
+  const forged = {
+    ...state,
+    choices: state.choices.map((item, index) => index === 0 ? { ...item, sceneId: scenes[1].id } : item),
+  }
+
+  assert.equal(applyChoice(forged, 'truth'), forged)
+})
+
 test('상태 전이는 진행 배열과 심리 축이 위조되면 원본을 그대로 돌려준다', () => {
   const state = { ...createInitialState(), phase: 'playing' }
   const forged = { ...state, suspicion: Number.NaN, choices: [{ sceneId: 'forged' }] }

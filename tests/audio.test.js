@@ -14,6 +14,21 @@ test('headless 환경에서는 Web Audio 컨트롤러가 안전하게 no-op 한�
   assert.equal(audio.isMuted(), false)
 })
 
+test('오디오 API 접근자가 예외를 던져도 컨트롤러 생성이 중단되지 않는다', () => {
+  const target = Object.create(null, {
+    AudioContext: {
+      get() {
+        throw new Error('audio API unavailable')
+      },
+    },
+  })
+
+  const audio = createAudioController(target)
+
+  assert.equal(audio.isDisabled(), true)
+  assert.equal(audio.start(), false)
+})
+
 test('AudioContext의 비동기 resume·close 실패와 오실레이터 오류를 안전하게 흡수한다', async () => {
   const timers = new Map()
   let nextTimer = 0
