@@ -115,19 +115,23 @@ export const rounds = scenes
 export const sceneMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(scenes.map((scene) => [scene.id, scene]))))
 const clueMap = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(scenes.map((scene) => [scene.clue.id, scene.clue]))))
 
-function lieTestimoniesFor(state) {
+function lieTestimoniesFor(state, endExclusive = state?.testimonies?.length) {
   if (!isRecord(state) || !Array.isArray(state.testimonies)) return []
-  return state.testimonies.filter((item) => {
-    if (!isRecord(item) || item.type !== 'player' || item.choice !== 'lie' || !Number.isInteger(item.sceneIndex) || item.sceneIndex < 0 || item.sceneIndex >= 18) return false
+  const lies = []
+  const sceneLimit = Math.min(Math.floor(endExclusive / 2), scenes.length)
+  for (let sceneIndex = 0; sceneIndex < sceneLimit; sceneIndex += 1) {
+    const item = state.testimonies[sceneIndex * 2 + 1]
+    if (!isRecord(item) || item.type !== 'player' || item.choice !== 'lie' || !Number.isInteger(item.sceneIndex) || item.sceneIndex < 0 || item.sceneIndex >= 18) continue
     const scene = scenes[item.sceneIndex]
     const playerChoice = scene?.choices.find((choice) => choice.id === item.choice)
-    return Boolean(scene && playerChoice && item.id === `${scene.id}-player` && item.sceneId === scene.id && item.speaker === '나' && item.line === playerChoice.text)
-  })
+    if (scene && playerChoice && item.id === `${scene.id}-player` && item.sceneId === scene.id && item.speaker === '나' && item.line === playerChoice.text) lies.push(item)
+  }
+  return lies
 }
 
 function callbackSourceFor(state, canonicalScene) {
   if (!canonicalScene || canonicalScene.act < 4 || !Array.isArray(state?.testimonies)) return null
-  const lies = lieTestimoniesFor({ testimonies: state.testimonies.slice(0, canonicalScene.index * 2) })
+  const lies = lieTestimoniesFor(state, canonicalScene.index * 2)
   if (lies.length === 0) return null
   const source = lies[(canonicalScene.index - 18) % lies.length]
   const sourceScene = sceneMap[source.sceneId]
@@ -148,7 +152,7 @@ function choiceDefinitionFor(state, canonicalScene, choice) {
   return choices?.find((candidate) => candidate.id === choice) || null
 }
 
-export function getCrossActCallback(state, scene = getScene(state)) {
+function getCrossActCallbackUnsafe(state, scene = getScene(state)) {
   const canonicalScene = isRecord(scene) && typeof scene.id === 'string' && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
   if (!canonicalScene || state?.phase !== 'playing' || canonicalScene.id !== state?.currentSceneId || canonicalScene.index !== state?.sceneIndex || canonicalScene.act < 4 || !isCanonicalHistory(state)) return null
   const callbackSource = callbackSourceFor(state, canonicalScene)
@@ -162,6 +166,14 @@ export function getCrossActCallback(state, scene = getScene(state)) {
     discrepancy: sourceScene.clue.body,
     prompt: `${canonicalScene.speaker}가 네 기록을 펼친다. “${source.line}”라고 했지. 그런데 ${sourceScene.place}의 기록은 서로 다른 순서를 말하고 있어.`,
     choices: callbackChoicesFor(source.line),
+  }
+}
+
+export function getCrossActCallback(state, scene = getScene(state)) {
+  try {
+    return getCrossActCallbackUnsafe(state, scene)
+  } catch {
+    return null
   }
 }
 
@@ -217,7 +229,7 @@ function addTelltale(choice, scene) {
   return { ...tells[choice], sceneId: scene.id }
 }
 
-export function getScene(state) {
+function getSceneUnsafe(state) {
   if (!isRecord(state)) return null
   const sceneById = typeof state.currentSceneId === 'string' && Object.hasOwn(sceneMap, state.currentSceneId) ? sceneMap[state.currentSceneId] : null
   if (sceneById?.index === state.sceneIndex) return sceneById
@@ -225,7 +237,15 @@ export function getScene(state) {
   return Number.isInteger(state.sceneIndex) && state.sceneIndex >= 0 && state.sceneIndex < scenes.length ? scenes[state.sceneIndex] : null
 }
 
-export function applyChoice(state, choice, scene = getScene(state)) {
+export function getScene(state) {
+  try {
+    return getSceneUnsafe(state)
+  } catch {
+    return null
+  }
+}
+
+function applyChoiceUnsafe(state, choice, scene = getScene(state)) {
   if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex >= scenes.length || !Array.isArray(state.choices) || state.choices.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex || !Array.isArray(state.pins)) return state
   if (!state.choices.every(isRecord) || !state.testimonies.every(isRecord) || !state.evidence.every(isRecord) || !state.pins.every(isRecord)) return state
   if (!isCanonicalHistory(state)) return state
@@ -237,7 +257,8 @@ export function applyChoice(state, choice, scene = getScene(state)) {
   const canonicalScene = isRecord(scene) && typeof scene.id === 'string' && Object.hasOwn(sceneMap, scene.id) ? sceneMap[scene.id] : null
   if (!canonicalScene || canonicalScene.id !== state.currentSceneId || canonicalScene.index !== state.sceneIndex) return state
   const delta = deltas[choice]
-  const previousChoice = canonicalScene.crossExamines ? state.choices.find((item) => item.sceneId === canonicalScene.crossExamines) : null
+  const previousScene = canonicalScene.crossExamines ? sceneMap[canonicalScene.crossExamines] : null
+  const previousChoice = previousScene ? state.choices[previousScene.index] : null
   const selfContradiction = Boolean(previousChoice && previousChoice.choice !== choice)
   const nextId = canonicalScene.nextId
   const nextIndex = canonicalScene.index + 1
@@ -282,7 +303,15 @@ export function applyChoice(state, choice, scene = getScene(state)) {
   }
 }
 
-export function pinContradiction(state, clueId, testimonyId) {
+export function applyChoice(state, choice, scene = getScene(state)) {
+  try {
+    return applyChoiceUnsafe(state, choice, scene)
+  } catch {
+    return state
+  }
+}
+
+function pinContradictionUnsafe(state, clueId, testimonyId) {
   if (!isRecord(state) || state.phase !== 'playing' || !Number.isInteger(state.sceneIndex) || state.sceneIndex < 0 || state.sceneIndex >= scenes.length || !Array.isArray(state.evidence) || state.evidence.length !== state.sceneIndex || !Array.isArray(state.testimonies) || state.testimonies.length !== state.sceneIndex * 2 || !Array.isArray(state.pins)) return state
   if (typeof state.currentSceneId !== 'string' || !Object.hasOwn(sceneMap, state.currentSceneId) || sceneMap[state.currentSceneId].index !== state.sceneIndex) return state
   if (!state.evidence.every(isRecord) || !state.testimonies.every(isRecord) || !state.pins.every(isRecord)) return state
@@ -310,6 +339,14 @@ export function pinContradiction(state, clueId, testimonyId) {
   }
 }
 
+export function pinContradiction(state, clueId, testimonyId) {
+  try {
+    return pinContradictionUnsafe(state, clueId, testimonyId)
+  } catch {
+    return state
+  }
+}
+
 export function replayToScene(state, sceneIndex) {
   if (!isSafelyValidSavedState(state) || !Number.isInteger(sceneIndex) || sceneIndex < 0 || sceneIndex >= scenes.length) return null
   if (sceneIndex > state.sceneIndex) return null
@@ -322,7 +359,7 @@ export function replayToScene(state, sceneIndex) {
   return next
 }
 
-export function getEnding(state) {
+function getEndingUnsafe(state) {
   if (!isRecord(state)) return endings.witness
   if (state.selfContradictions >= 5 || state.lieCount >= 22) return endings.exposed
   if (state.evadeCount >= 24) return endings.silence
@@ -330,6 +367,14 @@ export function getEnding(state) {
   if (state.truthCount >= 28 && state.correctPins >= 8 && state.selfContradictions <= 1) return endings.clear
   if (state.composure <= 20 && state.trust <= 38) return endings.fracture
   return endings.witness
+}
+
+export function getEnding(state) {
+  try {
+    return getEndingUnsafe(state)
+  } catch {
+    return endings.witness
+  }
 }
 
 export function getAutopsy(state) {
@@ -489,11 +534,19 @@ function canonicalProgress(state) {
     progress.truthPressure = clamp(progress.truthPressure + (correct ? -2 : 2))
   }
 
+  const pinsByScene = new Map()
+  for (const pin of state.pins) {
+    const scenePins = pinsByScene.get(pin.sceneIndex) || []
+    scenePins.push(pin)
+    pinsByScene.set(pin.sceneIndex, scenePins)
+  }
+
   for (let index = 0; index < state.sceneIndex; index += 1) {
     const scene = scenes[index]
     const choice = state.choices[index]
     const delta = deltas[choice.choice]
-    const previousChoice = scene.crossExamines ? state.choices.find((item) => item.sceneId === scene.crossExamines) : null
+    const previousScene = scene.crossExamines ? sceneMap[scene.crossExamines] : null
+    const previousChoice = previousScene ? state.choices[previousScene.index] : null
     const selfContradiction = Boolean(previousChoice && previousChoice.choice !== choice.choice)
     progress.suspicion = clamp(progress.suspicion + delta.suspicion + (selfContradiction ? 9 : 0))
     progress.composure = clamp(progress.composure + delta.composure - (selfContradiction ? 11 : 0))
@@ -504,9 +557,7 @@ function canonicalProgress(state) {
     progress.lieCount += choice.choice === 'lie' ? 1 : 0
     progress.evadeCount += choice.choice === 'evade' ? 1 : 0
     progress.lateTruthCount += choice.choice === 'truth' && scene.act >= 5 ? 1 : 0
-    for (const pin of state.pins) {
-      if (pin.sceneIndex === index + 1) applyPin(pin)
-    }
+    for (const pin of pinsByScene.get(index + 1) || []) applyPin(pin)
   }
 
   return progress
@@ -530,7 +581,8 @@ function isCanonicalHistory(state) {
     const player = state.testimonies[index * 2 + 1]
     const playerChoice = choiceDefinitionFor(state, scene, choice.choice)
     const tell = addTelltale(choice.choice, scene)
-    const previousChoice = scene.crossExamines ? state.choices.find((item) => item.sceneId === scene.crossExamines) : null
+    const previousScene = scene.crossExamines ? sceneMap[scene.crossExamines] : null
+    const previousChoice = previousScene ? state.choices[previousScene.index] : null
     if (choice.selfContradiction !== Boolean(previousChoice && previousChoice.choice !== choice.choice)) return false
     if (!hasExactKeys(npc, ['id', 'type', 'sceneId', 'sceneIndex', 'speaker', 'line']) || npc.type !== 'npc' || npc.id !== scene.npcLineId || npc.sceneId !== scene.id || npc.sceneIndex !== index || npc.speaker !== scene.speaker || npc.line !== scene.npcLine) return false
     if (!hasExactKeys(player, ['id', 'type', 'sceneId', 'sceneIndex', 'speaker', 'line', 'choice', 'tell']) || player.type !== 'player' || player.id !== `${scene.id}-player` || player.sceneId !== scene.id || player.sceneIndex !== index || player.speaker !== '나' || player.choice !== choice.choice || player.line !== playerChoice?.text || !hasExactKeys(player.tell, ['hesitation', 'gaze', 'wording', 'sceneId']) || player.tell.hesitation !== tell.hesitation || player.tell.gaze !== tell.gaze || player.tell.wording !== tell.wording || player.tell.sceneId !== scene.id) return false

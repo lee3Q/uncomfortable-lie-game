@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { performance } from 'node:perf_hooks'
 import {
   applyChoice,
   clearSavedState,
@@ -740,6 +741,51 @@ test('throwing proxy 입력은 저장·재생·해부 경계를 통과하며 예
   assert.equal(replayToScene(hostile, 0), null)
   assert.doesNotThrow(() => getAutopsy(hostile))
   assert.equal(getAutopsy(hostile).choiceTotal, 0)
+})
+
+test('공개 상태 전이·장면·대질 API는 적대적 getter 입력을 안전하게 흡수한다', () => {
+  const hostile = new Proxy({}, {
+    get() {
+      throw new Error('hostile getter')
+    },
+    ownKeys() {
+      throw new Error('hostile keys')
+    },
+  })
+
+  assert.doesNotThrow(() => getScene(hostile))
+  assert.equal(getScene(hostile), null)
+  assert.doesNotThrow(() => applyChoice(hostile, 'truth'))
+  assert.equal(applyChoice(hostile, 'truth'), hostile)
+  assert.doesNotThrow(() => pinContradiction(hostile, 'act-1-scene-1-clue', 'act-1-scene-1-npc'))
+  assert.equal(pinContradiction(hostile, 'act-1-scene-1-clue', 'act-1-scene-1-npc'), hostile)
+  assert.doesNotThrow(() => getCrossActCallback(hostile))
+  assert.equal(getCrossActCallback(hostile), null)
+})
+
+test('고동시성 재생은 tail latency와 상태 메모리 상한을 유지한다', async () => {
+  const run = async (offset) => {
+    const started = performance.now()
+    let state = { ...createInitialState(), phase: 'playing' }
+    for (let index = 0; index < scenes.length; index += 1) {
+      state = applyChoice(state, ['truth', 'lie', 'evade'][(index + offset) % 3])
+      if (index % 6 === 0) await Promise.resolve()
+    }
+    return { state, elapsed: performance.now() - started }
+  }
+  const before = process.memoryUsage().heapUsed
+  const results = await Promise.all(Array.from({ length: 256 }, (_, index) => run(index)))
+  const elapsed = results.map((result) => result.elapsed).sort((a, b) => a - b)
+  const p95 = elapsed[Math.ceil(elapsed.length * 0.95) - 1]
+  const heapGrowth = process.memoryUsage().heapUsed - before
+  const serializedSize = Buffer.byteLength(JSON.stringify(results[0].state))
+
+  assert.ok(results.every(({ state }) => state.phase === 'result' && state.choices.length === 36 && state.testimonies.length === 72))
+  assert.ok(Number.isFinite(p95) && p95 < 2500, `p95 replay latency ${p95}ms exceeded ceiling`)
+  assert.ok(serializedSize < 64 * 1024, `single state grew to ${serializedSize} bytes`)
+  assert.ok(heapGrowth < 128 * 1024 * 1024, `stress heap growth ${heapGrowth} bytes exceeded ceiling`)
+  results[0].state.choices[0].choice = 'tampered'
+  assert.notEqual(results[1].state.choices[0].choice, 'tampered')
 })
 
 test('저장소가 없으면 리셋 성공으로 보고하지 않는다', () => {
