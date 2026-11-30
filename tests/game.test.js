@@ -394,6 +394,36 @@ test('백업 슬롯의 부분 기록은 검증된 주 슬롯의 저장 성공을
   assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...second, savedAt: null })
 })
 
+test('완전한 기록 뒤 예외가 나도 저장 결과를 검증하고 같은 저장을 재생할 수 있다', () => {
+  const values = new Map()
+  let writeCount = 0
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      writeCount += 1
+      values.set(key, value)
+      if (writeCount === 3) throw new Error('simulated post-commit failure')
+    },
+    removeItem: (key) => values.delete(key),
+  }
+  const state = play(['truth', 'lie'])
+
+  assert.equal(saveState(state, storage), true)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...state, savedAt: null })
+  assert.equal(saveState(state, storage), true)
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...state, savedAt: null })
+})
+
+test('유효한 백업이 더 최신처럼 보여도 커밋된 주 슬롯을 재생하지 않는다', () => {
+  const storage = memoryStorage()
+  const first = play(['truth'])
+  const newerBackup = { ...play(['truth', 'lie']), savedAt: '2099-01-01T00:00:00.000Z' }
+
+  assert.equal(saveState(first, storage), true)
+  storage.setItem(`${SAVE_KEY}-backup`, JSON.stringify(newerBackup))
+  assert.deepEqual({ ...loadState(storage), savedAt: null }, { ...first, savedAt: null })
+})
+
 test('리셋은 주 슬롯과 백업 슬롯을 함께 비운다', () => {
   const storage = memoryStorage()
   assert.equal(saveState(play(['truth']), storage), true)

@@ -470,14 +470,12 @@ function writeVerifiedState(storage, key, serialized) {
     storage.setItem(key, serialized)
     return storage.getItem(key) === serialized
   } catch {
-    return false
+    try {
+      return storage.getItem(key) === serialized
+    } catch {
+      return false
+    }
   }
-}
-
-function savedAtRank(value) {
-  if (typeof value !== 'string') return Number.NEGATIVE_INFINITY
-  const timestamp = Date.parse(value)
-  return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY
 }
 
 export function saveState(state, storage = getStorage()) {
@@ -495,10 +493,9 @@ export function saveState(state, storage = getStorage()) {
 
 export function loadState(storage = getStorage()) {
   if (!storage) return null
-  const candidates = [readSavedState(storage, SAVE_KEY), readSavedState(storage, BACKUP_SAVE_KEY)].filter(Boolean)
-  if (candidates.length === 0) return null
-  candidates.sort((left, right) => savedAtRank(right.savedAt) - savedAtRank(left.savedAt))
-  return { ...createInitialState(), ...candidates[0] }
+  const primary = readSavedState(storage, SAVE_KEY)
+  const backup = readSavedState(storage, BACKUP_SAVE_KEY)
+  return primary ? { ...createInitialState(), ...primary } : backup ? { ...createInitialState(), ...backup } : null
 }
 
 export function clearSavedState(storage = getStorage()) {
