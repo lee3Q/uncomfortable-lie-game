@@ -108,8 +108,10 @@ test('AudioContext의 비동기 resume·close 실패와 오실레이터 오류�
   const audio = createAudioController(target)
 
   assert.equal(audio.start(), true)
+  assert.equal(timers.size, 1)
   for (const callback of timers.values()) callback()
   audio.stop()
+  assert.equal(timers.size, 0)
   await Promise.resolve()
   assert.equal(audio.isDisabled(), false)
 })

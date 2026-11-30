@@ -211,6 +211,13 @@ describe('불편한 거짓말 DOM과 키보드 통합 흐름', () => {
     expect(new Set(paths).size).toBe(2)
   })
 
+  it('손상된 해부 입력이 결과 지도 렌더링을 중단시키지 않는다', () => {
+    expect(() => render(<AutopsyMap autopsy={null} onJump={null} />)).not.toThrow()
+
+    expect(screen.getByRole('img', { name: /거짓말이 번진 경로/ })).toBeTruthy()
+    expect(screen.getByText('다시 볼 거짓말이 아직 기록되지 않았다.')).toBeTruthy()
+  })
+
   it('단서 보드의 연속 핀 입력은 첫 번째 핀을 잃지 않는다', () => {
     render(<App />)
     clickButton(/심문실 들어가기/)

@@ -469,6 +469,10 @@ test('결말과 해부 투영은 외부의 불완전 입력에서 예외를 던�
   assert.equal(getAutopsy({ choices: [null], testimonies: [], evidence: [], pins: [] }).choiceTotal, 0)
 })
 
+test('공개 결말 API는 위조된 진행 카운터를 결말로 해석하지 않는다', () => {
+  assert.equal(getEnding({ selfContradictions: 99, lieCount: 99 }).key, 'witness')
+})
+
 test('해부 투영은 모양만 맞춘 위조 기록을 결과 지도에 노출하지 않는다', () => {
   const forged = {
     choices: [{ sceneId: 'act-1-scene-1', sceneIndex: 0, act: 1, choice: 'lie', selfContradiction: false }],

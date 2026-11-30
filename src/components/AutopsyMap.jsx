@@ -13,6 +13,10 @@ function activateOnKey(event, action) {
   }
 }
 
+function objectList(value) {
+  return Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') : []
+}
+
 function ActNode({ branch, index }) {
   const x = actX(index + 1)
   const total = branch.truth + branch.lie + branch.evade
@@ -59,10 +63,16 @@ function PinNode({ pin }) {
   )
 }
 
-export default function AutopsyMap({ autopsy, onJump }) {
+export default function AutopsyMap({ autopsy = {}, onJump = () => {} }) {
   const titleId = useId()
   const descriptionId = useId()
-  const liesByAct = autopsy.actBranches.map((branch) => branch.lie).join(' · ')
+  const source = autopsy && typeof autopsy === 'object' ? autopsy : {}
+  const jump = typeof onJump === 'function' ? onJump : () => {}
+  const actBranches = objectList(source.actBranches)
+  const lieNodes = objectList(source.lieNodes)
+  const pinNodes = objectList(source.pinNodes)
+  const replayPoints = objectList(source.replayPoints)
+  const liesByAct = actBranches.map((branch) => branch.lie).join(' · ')
   return (
     <section className="autopsy-map" aria-labelledby={titleId}>
       <div className="section-label">SVG LIE AUTOPSY</div>
@@ -71,23 +81,23 @@ export default function AutopsyMap({ autopsy, onJump }) {
       <div className="autopsy-map-frame">
         <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-labelledby={`${titleId} ${descriptionId}`}>
           <path className="autopsy-spine" d="M 58 58 H 698" />
-          {autopsy.actBranches.map((branch, index) => <ActNode branch={branch} index={index} key={branch.act} />)}
-          {autopsy.actBranches.slice(0, -1).map((branch, index) => <path className="autopsy-branch" d={`M ${actX(index + 1) + 22} 58 H ${actX(index + 2) - 22}`} key={`branch-${branch.act}`} />)}
-          {autopsy.lieNodes.map((node) => <LieNode node={node} onJump={onJump} key={node.id} />)}
-          {autopsy.pinNodes.map((pin) => <PinNode pin={pin} key={pin.clueId} />)}
+          {actBranches.map((branch, index) => <ActNode branch={branch} index={index} key={branch.act ?? index} />)}
+          {actBranches.slice(0, -1).map((branch, index) => <path className="autopsy-branch" d={`M ${actX(index + 1) + 22} 58 H ${actX(index + 2) - 22}`} key={`branch-${branch.act ?? index}`} />)}
+          {lieNodes.map((node, index) => <LieNode node={node} onJump={jump} key={node.id ?? `lie-${index}`} />)}
+          {pinNodes.map((pin, index) => <PinNode pin={pin} key={pin.clueId ?? `pin-${index}`} />)}
           <text className="autopsy-axis-label" x="10" y="120">거짓말</text>
           <text className="autopsy-axis-label" x="10" y="270">모순 핀</text>
         </svg>
       </div>
       <div className="autopsy-map-meta">
         <span><i className="legend-dot lie" />거짓말 · 막별 {liesByAct}</span>
-        <span><i className="legend-dot pin" />정확한 핀 {autopsy.pinNodes.filter((pin) => pin.correct).length}</span>
-        <span><i className="legend-dot failed" />틀린 핀 {autopsy.pinNodes.filter((pin) => !pin.correct).length}</span>
+        <span><i className="legend-dot pin" />정확한 핀 {pinNodes.filter((pin) => pin.correct).length}</span>
+        <span><i className="legend-dot failed" />틀린 핀 {pinNodes.filter((pin) => !pin.correct).length}</span>
       </div>
       <div className="replay-points">
         <div className="section-label">REPLAY JUMP POINTS</div>
-        {autopsy.replayPoints.length === 0 && <p className="empty-state">다시 볼 거짓말이 아직 기록되지 않았다.</p>}
-        {autopsy.replayPoints.map((point) => <button className="replay-point" key={point.sceneId} onClick={() => onJump(point.sceneIndex)}>{point.label} <span>↗</span></button>)}
+        {replayPoints.length === 0 && <p className="empty-state">다시 볼 거짓말이 아직 기록되지 않았다.</p>}
+        {replayPoints.map((point, index) => <button className="replay-point" key={point.sceneId ?? `replay-${index}`} onClick={() => jump(point.sceneIndex)}>{point.label} <span>↗</span></button>)}
       </div>
     </section>
   )

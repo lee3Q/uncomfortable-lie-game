@@ -298,9 +298,13 @@ export default function App() {
     return () => audioRef.current?.stop()
   }, [])
   useEffect(() => {
+    if (state.phase === 'result') {
+      audioRef.current?.stop()
+      return
+    }
     audioRef.current?.setMuted(muted)
     audioRef.current?.update(state)
-  }, [muted, state.suspicion, state.truthPressure])
+  }, [muted, state.phase, state.suspicion, state.truthPressure])
   useEffect(() => () => window.clearTimeout(noticeTimerRef.current), [])
   const save = () => {
     const saved = saveState(state)
@@ -312,6 +316,7 @@ export default function App() {
   const startAudio = () => audioRef.current?.start()
   const begin = () => { const next = { ...createInitialState(), phase: 'playing' }; startAudio(); setState(next); setScreen('game'); if (saveState(next)) setHasSave(true) }
   const reset = () => {
+    audioRef.current?.stop()
     const cleared = clearSavedState()
     const remainingSave = cleared ? null : loadState()
     setHasSave(remainingSave?.phase === 'playing')

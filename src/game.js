@@ -371,7 +371,7 @@ function getEndingUnsafe(state) {
 
 export function getEnding(state) {
   try {
-    return getEndingUnsafe(state)
+    return isSafelyValidSavedState(state) ? getEndingUnsafe(state) : endings.witness
   } catch {
     return endings.witness
   }
@@ -379,7 +379,7 @@ export function getEnding(state) {
 
 export function getAutopsy(state) {
   if (!isSafelyValidSavedState(state)) state = createInitialState()
-  const ending = getEnding(state)
+  const ending = getEndingUnsafe(state)
   const choiceTotal = state.choices.length || 1
   const accuracyTotal = state.correctPins + state.incorrectPins
   const lieNodes = state.choices
